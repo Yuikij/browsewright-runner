@@ -6,17 +6,11 @@ import { Button } from "./ui/button"
 
 export function AgentSetup({ projectId }: { projectId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [mode, setMode] = useState(projectId ? "workspace" : "invoke")
   const [copy, setCopy] = useState<"idle" | "done" | "manual">("idle")
   const [opened, setOpened] = useState(false)
   const port = window.location.port
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
-  const args =
-    mode === "invoke"
-      ? ["mcp"]
-      : mode === "workspace"
-        ? ["mcp", "--project", projectId]
-        : ["mcp", "--" + mode, projectId]
+  const args = projectId ? ["mcp", "--project", projectId] : ["mcp"]
   const config = JSON.stringify(
     {
       mcpServers: {
@@ -58,26 +52,7 @@ export function AgentSetup({ projectId }: { projectId?: string }) {
           </button>
         </div>
         <p className="my-4 text-sm text-muted-foreground">{t("home.connectIntro")}</p>
-        {projectId ? (
-          <label className="block space-y-2 text-sm font-medium">
-            {t("home.mode")}
-            <select
-              className="block w-full rounded-lg border bg-background p-2"
-              value={mode}
-              onChange={(e) => {
-                setMode(e.target.value)
-                setCopy("idle")
-              }}
-            >
-              {["workspace", "inspect", "operate", "propose", "published", "invoke"].map((id) => (
-                <option key={id} value={id}>
-                  {t("home." + id)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-        <p className="my-3 text-sm">{t("home." + mode + "Hint")}</p>
+        <p className="my-3 text-sm">{t(projectId ? "home.workspaceHint" : "home.invokeHint")}</p>
         <pre className="mb-4 whitespace-pre-wrap break-all rounded-xl bg-muted p-4 text-xs">{config}</pre>
         <Button
           size="sm"
@@ -94,9 +69,7 @@ export function AgentSetup({ projectId }: { projectId?: string }) {
           {t("home.copy." + copy)}
         </Button>
         <p className="mt-4 text-xs leading-relaxed text-muted-foreground">{t("home.auth")}</p>
-        {opened && projectId && mode !== "invoke" && (
-          <AgentAccess key={projectId + mode} projectId={projectId} mode={mode} />
-        )}
+        {opened && projectId && <AgentAccess key={projectId} projectId={projectId} mode="workspace" />}
       </dialog>
     </>
   )
