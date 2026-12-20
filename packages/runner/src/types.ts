@@ -175,6 +175,8 @@ export interface FinalizeRunnerSessionInput {
   session: RunnerSession
   onUpdate: () => Promise<void> | void
   archiveStepIndex: number
+  /** 为 true 时（例如 on_failure 策略），通过后不落盘 trace/video 并删除临时录像文件。 */
+  discardMediaOnPass?: boolean
 }
 
 export interface ValidateAuthStateInput {

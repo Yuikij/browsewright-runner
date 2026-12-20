@@ -6,6 +6,7 @@ import type {
   ScheduleTrigger,
   ScriptArtifact,
   Task,
+  TaskArtifactPolicy,
   TaskItem,
   TaskModeConfig,
   TaskRun,
@@ -91,6 +92,7 @@ export interface TaskRow {
   description: string | null
   items_json: string | null
   execution_mode: string | null
+  artifact_policy: TaskArtifactPolicy | null
   last_run_id: string | null
   last_status: TaskRun["status"] | null
   last_run_at: string | null
@@ -243,6 +245,7 @@ export const mapTask = (row: TaskRow): Task => ({
   description: row.description ?? undefined,
   items: parseJson<TaskItem[]>(row.items_json, [] as TaskItem[]),
   executionMode: parseJson<TaskModeConfig | undefined>(row.execution_mode, undefined),
+  artifactPolicy: row.artifact_policy ?? undefined,
   lastRunId: row.last_run_id ?? undefined,
   lastStatus: row.last_status ?? undefined,
   lastRunAt: row.last_run_at ?? undefined,

@@ -15,6 +15,7 @@ export type TaskKind = "run" | "task-run" | "recorder"
 export type TaskControlAction = "pause" | "resume" | "cancel"
 export type TaskItemFailurePolicy = "stop" | "continue"
 export type TaskItemWhen = "on_success" | "always"
+export type TaskArtifactPolicy = "always" | "on_failure" | "none"
 
 /**
  * 任务（Task）是可持久化、可编辑的编排实体，取代了原先"测试集 + 调度触发器"的双重概念。
@@ -29,6 +30,7 @@ export interface Task {
   description?: string
   items: TaskItem[]
   executionMode?: TaskModeConfig
+  artifactPolicy?: TaskArtifactPolicy
   lastRunId?: Identifier
   lastStatus?: TaskRunStatus
   lastRunAt?: string

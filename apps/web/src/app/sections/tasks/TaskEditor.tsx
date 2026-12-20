@@ -1,6 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from "react"
 
-import type { AuthProfile, TaskItem, TaskModeConfig, TestCase, UpsertTaskRequest } from "@browsewright/shared"
+import type { AuthProfile, TaskArtifactPolicy, TaskItem, TaskModeConfig, TestCase, UpsertTaskRequest } from "@browsewright/shared"
 
 import { Button } from "../../components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
@@ -323,6 +323,44 @@ export function TaskEditor({
               </p>
             </div>
           ) : null}
+        </div>
+
+        <div className="space-y-4 pt-2 border-t border-border/40">
+          <div>
+            <span className="text-sm font-medium text-foreground block">{t("tasks.artifactPolicyTitle")}</span>
+            <span className="text-xs text-muted-foreground">{t("tasks.artifactPolicyHint")}</span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            {([
+              { key: "always", icon: "videocam", title: "tasks.artifactPolicyAlways", hint: "tasks.artifactPolicyAlwaysHint" },
+              { key: "on_failure", icon: "bug_report", title: "tasks.artifactPolicyOnFailure", hint: "tasks.artifactPolicyOnFailureHint" },
+              { key: "none", icon: "videocam_off", title: "tasks.artifactPolicyNone", hint: "tasks.artifactPolicyNoneHint" },
+            ] as Array<{ key: TaskArtifactPolicy; icon: string; title: string; hint: string }>).map((opt) => {
+              const active = (taskForm.artifactPolicy ?? "always") === opt.key
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setTaskForm((current) => ({ ...current, artifactPolicy: opt.key }))}
+                  className={`flex flex-col text-left p-4 rounded-xl border transition-all duration-300 hover:scale-[1.01] cursor-pointer ${
+                    active
+                      ? "border-primary bg-primary/5 ring-1 ring-primary/20 shadow-sm"
+                      : "border-border/80 bg-secondary/15 hover:bg-secondary/30 hover:border-border"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <div className={`p-1.5 rounded-lg ${active ? "bg-primary/20 text-primary" : "bg-secondary text-muted-foreground"}`}>
+                      <span className="material-symbols-outlined text-base">{opt.icon}</span>
+                    </div>
+                    {active ? <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" /> : null}
+                  </div>
+                  <strong className="text-xs font-semibold text-foreground">{t(opt.title)}</strong>
+                  <p className="mt-1 text-[10px] text-muted-foreground leading-relaxed">{t(opt.hint)}</p>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         <div className="flex flex-wrap justify-between items-center gap-3 pt-5 border-t border-border/40 mt-6">

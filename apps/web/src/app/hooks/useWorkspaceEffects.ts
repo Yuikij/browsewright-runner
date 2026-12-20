@@ -48,6 +48,7 @@ export function useWorkspaceEffects(params: WorkspaceEffectsParams) {
         stealth: item.stealth,
       })),
       executionMode: selectedTask.executionMode ?? { kind: "oneshot" },
+      artifactPolicy: selectedTask.artifactPolicy ?? "always",
     })
   }, [selectedTask?.id, selectedTask, setTaskForm])
 

@@ -9,6 +9,7 @@ import type {
   ScheduleTrigger,
   ScheduleTriggerKind,
   Task,
+  TaskArtifactPolicy,
   TaskItem,
   TaskKind,
   TaskModeConfig,
@@ -185,6 +186,7 @@ export interface UpsertTaskRequest {
   description?: string
   items: TaskItem[]
   executionMode?: TaskModeConfig
+  artifactPolicy?: TaskArtifactPolicy
 }
 
 export interface UpsertScheduleTriggerRequest {

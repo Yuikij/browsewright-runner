@@ -95,6 +95,7 @@ const schema = {
       apiEnabled: z.boolean().optional(),
       steps: z.array(stepSchema).min(1).optional(),
       executionMode: taskModeSchema.optional(),
+      artifactPolicy: z.enum(["always", "on_failure", "none"]).optional(),
     })
     .strict(),
   bw_delete: z.object({ id }).strict(),

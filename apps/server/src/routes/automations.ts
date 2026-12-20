@@ -75,6 +75,7 @@ const upsertAutomationSchema = z.object({
   apiEnabled: z.boolean().optional(),
   steps: z.array(stepSchema).min(1).optional(),
   executionMode: taskModeSchema.optional(),
+  artifactPolicy: z.enum(["always", "on_failure", "none"]).optional(),
 })
 
 export async function automationRoutes(app: FastifyInstance) {

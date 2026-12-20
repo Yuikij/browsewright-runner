@@ -422,6 +422,22 @@ try {
   const colListAfter = await call(wsClient, "bw_collection", { action: "list" })
   assert(!colListAfter.collections.some((c) => c.id === createdCol.id))
   console.log("PASS bw_collection CRUD, auto-column, sequential run, live latest hydration and delete")
+  const noMediaWf = await call(wsClient, "bw_save", {
+    kind: "workflow",
+    name: "no_media_policy_check",
+    steps: [{ caseId }],
+    artifactPolicy: "none",
+  })
+  assert.equal(noMediaWf.artifactPolicy, "none")
+  const noMediaRun = await call(wsClient, "bw_run", { id: noMediaWf.id, wait: true })
+  assert.equal(noMediaRun.status, "passed")
+  const noMediaChild = await api("runs/" + noMediaRun.childRunIds[0])
+  assert(
+    !noMediaChild.artifacts.some((a) => a.kind === "video" || a.kind === "trace"),
+    "artifactPolicy='none' should skip saving video and trace artifacts",
+  )
+  await call(wsClient, "bw_delete", { id: noMediaWf.id })
+  console.log("PASS artifactPolicy='none' skips video and trace artifacts")
   console.log("PASS 1-connection --project MCP full loop (bw_sdk/save/run/runs/schedule/config/release + demo_orders)")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)

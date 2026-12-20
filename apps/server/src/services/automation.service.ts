@@ -57,6 +57,7 @@ export class AutomationService {
         description: task.description,
         steps: task.items,
         executionMode: task.executionMode,
+        artifactPolicy: task.artifactPolicy,
         schedules,
         latestRun: latest
           ? {
@@ -126,6 +127,7 @@ export class AutomationService {
         description: input.description,
         items: input.steps ?? [],
         executionMode: input.executionMode,
+        artifactPolicy: input.artifactPolicy,
       })
       if (!task) fail(500, "Failed to save workflow automation")
       return this.getAutomation(projectId, task.id)!

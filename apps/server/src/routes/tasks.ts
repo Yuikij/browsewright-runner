@@ -57,6 +57,7 @@ export async function tasksRoutes(app: FastifyInstance) {
         description: z.string().optional(),
         items: z.array(taskItemSchema).min(1),
         executionMode: taskModeSchema.optional(),
+        artifactPolicy: z.enum(["always", "on_failure", "none"]).optional(),
       })
       .parse(request.body) as UpsertTaskRequest
 

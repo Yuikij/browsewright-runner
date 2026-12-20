@@ -1,6 +1,6 @@
 import { BrowsewrightDatabase } from "../db.js"
 import { createId } from "./common.js"
-import { type Task, type TaskItem, type UpsertTaskRequest } from "@browsewright/shared"
+import { type Task, type TaskArtifactPolicy, type TaskItem, type UpsertTaskRequest } from "@browsewright/shared"
 
 /**
  * 任务（Task）：可持久化、可编辑的编排实体。负责 Task/TaskItem 的增删改查与校验。
@@ -62,11 +62,16 @@ export class TaskService {
       throw new Error("任务名称不能为空。")
     }
     const items = this.normalizeItems(input.projectId, input.items)
+    const artifactPolicy: TaskArtifactPolicy | undefined =
+      input.artifactPolicy === "none" || input.artifactPolicy === "on_failure" || input.artifactPolicy === "always"
+        ? input.artifactPolicy
+        : undefined
 
     return this.db.upsertTask({
       ...input,
       name,
       items,
+      artifactPolicy,
       id: input.id ?? createId("task"),
     })
   }

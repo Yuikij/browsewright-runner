@@ -214,6 +214,7 @@ export class TaskRunService {
             scriptTimeoutMs: opts.scriptTimeoutMs,
             skipPreconditions: true,
             stealthOverride: item.stealth,
+            artifactPolicy: task.artifactPolicy,
             deadlineWaitUntil: opts.effectiveTaskMode.kind === "deadline" ? opts.deadlineAt : undefined,
             chain: {
               initialStorageStateJson: activeChain?.storageStateJson,

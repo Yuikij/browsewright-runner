@@ -178,6 +178,15 @@ export const tasks: I18nModule = {
     "collections.close": "关闭",
     "collections.show": "显示",
     "collections.hide": "隐藏",
+
+    "tasks.artifactPolicyTitle": "录屏与 Trace 策略",
+    "tasks.artifactPolicyHint": "控制每次执行后是否保存视频录像与 Playwright Trace（占用空间较大）",
+    "tasks.artifactPolicyAlways": "始终保留（默认）",
+    "tasks.artifactPolicyAlwaysHint": "每次执行都保存完整录屏与 Trace，适合需要全程留证的测试任务。",
+    "tasks.artifactPolicyOnFailure": "仅失败保留",
+    "tasks.artifactPolicyOnFailureHint": "执行通过后自动清理录屏与 Trace，失败时完整保留以便排查。",
+    "tasks.artifactPolicyNone": "不录制（最省空间）",
+    "tasks.artifactPolicyNoneHint": "关闭视频编码与 Trace 快照，执行更快、最省磁盘，适合签到等日常任务。",
   },
   en: {
     "tasks.pageTitle": "{name} · Tasks",
@@ -356,5 +365,14 @@ export const tasks: I18nModule = {
     "collections.close": "Close",
     "collections.show": "Show",
     "collections.hide": "Hide",
+
+    "tasks.artifactPolicyTitle": "Video & Trace policy",
+    "tasks.artifactPolicyHint": "Control whether video recordings and Playwright traces (large files) are kept after runs",
+    "tasks.artifactPolicyAlways": "Always keep (default)",
+    "tasks.artifactPolicyAlwaysHint": "Keep full video and trace for every run. Best for QA tasks requiring evidence.",
+    "tasks.artifactPolicyOnFailure": "Keep on failure only",
+    "tasks.artifactPolicyOnFailureHint": "Automatically discard video and trace when a run passes; keep them on failure.",
+    "tasks.artifactPolicyNone": "Disabled (smallest)",
+    "tasks.artifactPolicyNoneHint": "Skip video encoding and trace capture for faster, low-disk runs like daily check-ins.",
   },
 }

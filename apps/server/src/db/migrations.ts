@@ -591,6 +591,15 @@ const migrations: DatabaseMigration[] = [
       `)
     },
   },
+  {
+    version: 18,
+    name: "add_task_artifact_policy",
+    run(db) {
+      if (hasTable(db, "tasks")) {
+        ensureColumn(db, "tasks", "artifact_policy", "TEXT")
+      }
+    },
+  },
 ]
 
 const hasTable = (db: DatabaseSync, tableName: string) => {

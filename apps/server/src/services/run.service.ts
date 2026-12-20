@@ -19,6 +19,7 @@ import {
   type RuntimeOutput,
   type ScriptArtifact,
   type StartRunRequest,
+  type TaskArtifactPolicy,
   type TestCase,
   validateAgainstFields,
 } from "@browsewright/shared"
@@ -68,6 +69,8 @@ type StartRunOptions = StartRunRequest & {
    * 允许同一用例并发，因此走这条路。
    */
   allowConcurrent?: boolean
+  /** 录屏与 Trace 保留策略（来自所属 Task）。 */
+  artifactPolicy?: TaskArtifactPolicy
 }
 
 export class RunService {
@@ -266,6 +269,7 @@ export class RunService {
       request.deadlineWaitUntil,
       request.authProfileId,
       request.url,
+      request.artifactPolicy,
     )
   }
 
@@ -283,6 +287,7 @@ export class RunService {
     deadlineWaitUntil?: string,
     authProfileOverride?: string | null,
     explicitUrlOverride?: string,
+    artifactPolicy?: TaskArtifactPolicy,
   ) {
     if (!project) throw new Error("Project not found")
     const onUpdate = async () => {
@@ -416,6 +421,10 @@ export class RunService {
         authProfileId: activeAuthProfile?.id,
         userDataDir: targetUserDataDir,
       })
+      const recordVideo =
+        artifactPolicy === "none" ? false : artifactPolicy === "on_failure" ? true : undefined
+      const trace =
+        artifactPolicy === "none" ? false : artifactPolicy === "on_failure" ? true : undefined
       session = await createRunnerSession({
         run,
         artifactsDir,
@@ -426,6 +435,8 @@ export class RunService {
         storageStateJson: targetStorageStateJson,
         landingUrl,
         stealth: effectiveStealth,
+        recordVideo,
+        trace,
         userDataDir: targetUserDataDir,
       })
 
@@ -539,6 +550,7 @@ export class RunService {
         session,
         onUpdate,
         archiveStepIndex: run.steps.length - 1,
+        discardMediaOnPass: artifactPolicy === "on_failure",
       })
     } catch (error) {
       const wasCancelled = Boolean(taskController?.signal.aborted)

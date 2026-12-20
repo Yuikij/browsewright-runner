@@ -443,19 +443,46 @@ const closeSessionBrowser = async (session: RunnerSession) => {
   session.releaseLock?.()
 }
 
-export const finalizeRunnerSession = async ({ run, session, onUpdate, archiveStepIndex }: FinalizeRunnerSessionInput) => {
-  await markRunStep(run, archiveStepIndex, "running", onUpdate, "正在归档 trace、video 和截图。")
+export const finalizeRunnerSession = async ({
+  run,
+  session,
+  onUpdate,
+  archiveStepIndex,
+  discardMediaOnPass = false,
+}: FinalizeRunnerSessionInput) => {
+  await markRunStep(
+    run,
+    archiveStepIndex,
+    "running",
+    onUpdate,
+    discardMediaOnPass ? "正在清理临时录屏与 Trace 并归档…" : "正在归档 trace、video 和截图。",
+  )
   if (session.traceEnabled) {
-    const tracePath = join(session.runDir, "trace.zip")
-    await session.context.tracing.stop({ path: tracePath }).catch(() => undefined)
+    if (discardMediaOnPass) {
+      await session.context.tracing.stop().catch(() => undefined)
+    } else {
+      const tracePath = join(session.runDir, "trace.zip")
+      await session.context.tracing.stop({ path: tracePath }).catch(() => undefined)
+    }
   }
   await session.liveStream?.stop()
   await closeSessionBrowser(session)
 
+  if (discardMediaOnPass) {
+    await session.video?.delete().catch(() => undefined)
+    const files = await readdir(session.runDir).catch(() => [] as string[])
+    for (const file of files) {
+      const ext = extname(file).toLowerCase()
+      if (ext === ".webm" || ext === ".mp4" || ext === ".zip") {
+        await unlink(join(session.runDir, file)).catch(() => undefined)
+      }
+    }
+  }
+
   const artifacts = await readdir(session.runDir)
   run.artifacts = scanArtifacts(run.id, artifacts)
 
-  if (session.video) {
+  if (!discardMediaOnPass && session.video) {
     const videoPath = await session.video.path().catch(() => undefined)
     if (videoPath) {
       const fileName = basename(videoPath)
@@ -468,7 +495,14 @@ export const finalizeRunnerSession = async ({ run, session, onUpdate, archiveSte
   run.status = "passed"
   run.finishedAt = now()
   const finalShot = run.artifacts.find((item) => item.kind === "screenshot")
-  await markRunStep(run, archiveStepIndex, "passed", onUpdate, "执行产物已归档，可在 Web 端回放查看。", finalShot?.url)
+  await markRunStep(
+    run,
+    archiveStepIndex,
+    "passed",
+    onUpdate,
+    discardMediaOnPass ? "执行通过，已按策略跳过保存录屏与 Trace。" : "执行产物已归档，可在 Web 端回放查看。",
+    finalShot?.url,
+  )
 }
 
 export const failRunnerSession = async (

@@ -26,13 +26,14 @@ export const upsertTask = (db: DatabaseSync, input: UpsertTaskRequest & { id: st
   const timestamp = now()
   const itemsJson = JSON.stringify(input.items ?? [])
   const executionModeJson = input.executionMode ? JSON.stringify(input.executionMode) : null
+  const artifactPolicy = input.artifactPolicy ?? null
 
   if (existing) {
-    db.prepare("UPDATE tasks SET project_id = ?, name = ?, description = ?, items_json = ?, execution_mode = ?, updated_at = ? WHERE id = ?")
-      .run(input.projectId, input.name, input.description ?? null, itemsJson, executionModeJson, timestamp, input.id)
+    db.prepare("UPDATE tasks SET project_id = ?, name = ?, description = ?, items_json = ?, execution_mode = ?, artifact_policy = ?, updated_at = ? WHERE id = ?")
+      .run(input.projectId, input.name, input.description ?? null, itemsJson, executionModeJson, artifactPolicy, timestamp, input.id)
   } else {
-    db.prepare("INSERT INTO tasks (id, project_id, name, description, items_json, execution_mode, last_run_id, last_status, last_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)")
-      .run(input.id, input.projectId, input.name, input.description ?? null, itemsJson, executionModeJson, timestamp, timestamp)
+    db.prepare("INSERT INTO tasks (id, project_id, name, description, items_json, execution_mode, artifact_policy, last_run_id, last_status, last_run_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)")
+      .run(input.id, input.projectId, input.name, input.description ?? null, itemsJson, executionModeJson, artifactPolicy, timestamp, timestamp)
   }
 
   return getTask(db, input.id)

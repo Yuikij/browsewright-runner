@@ -1,6 +1,6 @@
 import type { CaseContract } from "./contract.js"
 import type { RunArtifact, RunStatus, RuntimeOutput, ExecutionStep } from "./run.js"
-import type { ScheduleTrigger, TaskItem, TaskModeConfig, TaskRunStatus } from "./task.js"
+import type { ScheduleTrigger, TaskArtifactPolicy, TaskItem, TaskModeConfig, TaskRunStatus } from "./task.js"
 
 /** Public overview. No script bodies, endpoint URLs, secrets, logs or output values. */
 export interface AutomationOverview {
@@ -71,6 +71,7 @@ export interface AutomationDetail {
   /** For kind="workflow": ordered steps and execution mode. */
   steps?: AutomationStep[]
   executionMode?: TaskModeConfig
+  artifactPolicy?: TaskArtifactPolicy
   /** Associated schedules and latest top-level run summary. */
   schedules: ScheduleTrigger[]
   latestRun?: {
@@ -99,6 +100,7 @@ export interface UpsertAutomationRequest {
   /** Workflow fields (kind="workflow") */
   steps?: AutomationStep[]
   executionMode?: TaskModeConfig
+  artifactPolicy?: TaskArtifactPolicy
 }
 
 export interface UnifiedRunSummary {

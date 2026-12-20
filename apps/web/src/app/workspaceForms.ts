@@ -7,6 +7,7 @@ export const emptyTaskForm = (): Omit<UpsertTaskRequest, "projectId"> => ({
   description: "",
   items: [],
   executionMode: { kind: "oneshot" },
+  artifactPolicy: "always",
 })
 
 export const emptyCaseForm = (): Omit<UpsertTestCaseRequest, "projectId"> => ({
