@@ -125,6 +125,23 @@ export const registerAuthHook = (
         }
         return reply.code(403).send({ message: "Published calls only" })
       }
+      if (grant.scope === "workspace") {
+        const globalAllowed =
+          (request.method === "GET" &&
+            ["/api/ready", "/api/sdk/script-dts", "/api/mcp/tools", "/api/settings/capabilities"].includes(route ?? "")) ||
+          (request.method === "PUT" && route === "/api/settings/capabilities") ||
+          (request.method === "POST" && route === "/api/settings/vision/test") ||
+          (request.method === "POST" && route === "/api/test-cases/:testCaseId/invoke")
+        const isAccessRoute =
+          route === "/api/projects/:projectId/access" || route === "/api/projects/:projectId/access/:id"
+        const projectAllowed =
+          Boolean(route?.startsWith("/api/projects/:projectId/")) && project === grant.projectId && !isAccessRoute
+        if (!globalAllowed && !projectAllowed) {
+          return reply.code(403).send({ message: "Outside workspace agent grant" })
+        }
+        agents.set(request, grant)
+        return
+      }
       const read =
         request.method === "GET" &&
         ["/api/projects/:projectId/automations", "/api/projects/:projectId/diagnostics/:id"].includes(route ?? "")

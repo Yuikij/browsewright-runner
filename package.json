@@ -15,6 +15,7 @@
     "lint": "pnpm -r lint",
     "check": "pnpm -r check",
     "acceptance": "node scripts/acceptance-smoke.mjs",
-    "acceptance:automation": "node scripts/acceptance-automation.mjs"
+    "acceptance:automation": "node scripts/acceptance-automation.mjs",
+    "migrate:autovis": "node scripts/migrate-autovis-db.mjs"
   }
 }

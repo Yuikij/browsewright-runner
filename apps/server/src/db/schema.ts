@@ -72,15 +72,17 @@ export const createBaseSchema = (db: DatabaseSync) => {
     CREATE TABLE IF NOT EXISTS runs (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL,
-      test_case_id TEXT NOT NULL,
-      script_id TEXT NOT NULL,
+      run_type TEXT NOT NULL DEFAULT 'step',
+      parent_run_id TEXT,
+      automation_id TEXT,
+      test_case_id TEXT,
+      script_id TEXT,
       kind TEXT NOT NULL DEFAULT 'execution',
-      task_run_id TEXT,
       batch_order INTEGER,
       status TEXT NOT NULL,
       started_at TEXT NOT NULL,
       finished_at TEXT,
-      current_viewport TEXT NOT NULL,
+      current_viewport TEXT NOT NULL DEFAULT '',
       live_viewport TEXT,
       pending_human_handoff TEXT,
       orchestration_phase TEXT,
@@ -89,36 +91,12 @@ export const createBaseSchema = (db: DatabaseSync) => {
       precondition_summary TEXT,
       runtime_outputs TEXT,
       api_result TEXT,
-      logs TEXT NOT NULL,
-      steps TEXT NOT NULL,
-      artifacts TEXT NOT NULL,
-      test_base_url TEXT NOT NULL,
+      summary_json TEXT,
+      logs TEXT NOT NULL DEFAULT '[]',
+      steps TEXT NOT NULL DEFAULT '[]',
+      artifacts TEXT NOT NULL DEFAULT '[]',
+      test_base_url TEXT NOT NULL DEFAULT '',
       target_url_id TEXT,
-      FOREIGN KEY(project_id) REFERENCES projects(id)
-    );
-
-    CREATE TABLE IF NOT EXISTS task_runs (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL,
-      task_id TEXT NOT NULL,
-      status TEXT NOT NULL,
-      test_base_url TEXT NOT NULL,
-      target_url_id TEXT,
-      total_count INTEGER NOT NULL,
-      queued_count INTEGER NOT NULL,
-      running_count INTEGER NOT NULL,
-      passed_count INTEGER NOT NULL,
-      failed_count INTEGER NOT NULL,
-      skipped_count INTEGER NOT NULL,
-      run_ids TEXT NOT NULL,
-      current_run_id TEXT,
-      logs TEXT NOT NULL,
-      started_at TEXT NOT NULL,
-      finished_at TEXT,
-      schedule_trigger_id TEXT,
-      attempt_no INTEGER,
-      parent_task_run_id TEXT,
-      effective_task_mode TEXT,
       FOREIGN KEY(project_id) REFERENCES projects(id)
     );
 
@@ -220,9 +198,9 @@ export const createBaseSchema = (db: DatabaseSync) => {
     CREATE INDEX IF NOT EXISTS idx_test_cases_module_id ON test_cases(module_id);
     CREATE INDEX IF NOT EXISTS idx_scripts_test_case_id ON scripts(test_case_id);
     CREATE INDEX IF NOT EXISTS idx_runs_project_id ON runs(project_id);
-    CREATE INDEX IF NOT EXISTS idx_runs_task_run_id ON runs(task_run_id);
-    CREATE INDEX IF NOT EXISTS idx_task_runs_project_id ON task_runs(project_id);
-    CREATE INDEX IF NOT EXISTS idx_task_runs_task_id ON task_runs(task_id);
+    CREATE INDEX IF NOT EXISTS idx_runs_parent_run_id ON runs(parent_run_id);
+    CREATE INDEX IF NOT EXISTS idx_runs_automation_id ON runs(automation_id);
+    CREATE INDEX IF NOT EXISTS idx_runs_project_type_started ON runs(project_id, run_type, started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_modules_project_id ON modules(project_id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_test_cases_project_case_code ON test_cases(project_id, case_code);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_modules_project_name ON modules(project_id, name);
@@ -231,7 +209,6 @@ export const createBaseSchema = (db: DatabaseSync) => {
     CREATE INDEX IF NOT EXISTS idx_auth_profile_states_target_url ON auth_profile_states(target_url_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_triggers_project_id ON schedule_triggers(project_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_triggers_task_id ON schedule_triggers(task_id);
-    CREATE INDEX IF NOT EXISTS idx_task_runs_schedule_trigger_id ON task_runs(schedule_trigger_id);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
   `)

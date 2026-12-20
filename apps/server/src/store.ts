@@ -11,6 +11,7 @@ import { TaskRunService } from "./services/task-run.service.js"
 import { RecorderService } from "./services/recorder.service.js"
 import { AuthLoginSandboxService } from "./services/auth-login-sandbox.service.js"
 import { SchedulerService } from "./services/scheduler.service.js"
+import { AutomationService } from "./services/automation.service.js"
 import { TaskControlRegistry } from "./services/task-control.js"
 import { getSessionToken, type AuthUser } from "./auth.js"
 import { CURRENT_SCHEMA_VERSION } from "./db/migrations.js"
@@ -30,6 +31,7 @@ import {
   type StartTaskRunRequest,
   type StopRecorderSessionRequest,
   type TaskRun,
+  type UpsertAutomationRequest,
   type UpsertAuthProfileRequest,
   type UpsertModuleRequest,
   type UpsertProjectRequest,
@@ -60,6 +62,16 @@ class PersistentStore {
   )
   private readonly authLoginSandboxService = new AuthLoginSandboxService(this.db)
   private readonly schedulerService = new SchedulerService(this.db, this.runService, this.taskRunService)
+  private readonly automationService = new AutomationService(
+    this.db,
+    this.projectService,
+    this.taskService,
+    this.runService,
+    this.runStateService,
+    this.taskRunService,
+    this.schedulerService,
+    (testCaseId, input) => this.saveScriptVersion(testCaseId, input),
+  )
 
   constructor() {
     this.taskRunService.cancelRunCallback = (runId) => this.cancelRun(runId)
@@ -168,6 +180,30 @@ class PersistentStore {
   // -- Project Service Delegation --
   get delivery() { return this.db.delivery }
   automationOverview(projectId: string) { return this.db.automationOverview(projectId) }
+  getAutomation(projectId: string, id: string) { return this.automationService.getAutomation(projectId, id) }
+  saveAutomation(projectId: string, input: UpsertAutomationRequest) { return this.automationService.saveAutomation(projectId, input) }
+  deleteAutomation(projectId: string, id: string) { return this.automationService.deleteAutomation(projectId, id) }
+  runAutomation(
+    projectId: string,
+    id: string,
+    opts?: { params?: Record<string, unknown>; targetUrlId?: string; wait?: boolean; timeoutMs?: number },
+  ) {
+    return this.automationService.runAutomation(projectId, id, opts)
+  }
+  createScheduleForAutomation(
+    projectId: string,
+    automationId: string,
+    input: { name?: string; kind: "at" | "cron"; atTime?: string; cronExpr?: string; enabled?: boolean },
+  ) {
+    return this.automationService.createScheduleForAutomation(projectId, automationId, input)
+  }
+  listUnifiedRuns(
+    projectId: string,
+    opts?: { automationId?: string; runType?: "step" | "workflow"; status?: string; topLevelOnly?: boolean; limit?: number; offset?: number },
+  ) {
+    return this.db.listUnifiedRuns(projectId, opts)
+  }
+  getUnifiedRunWithChildren(runId: string) { return this.db.getUnifiedRunWithChildren(runId) }
   hasTaskInProject(id: string, projectId: string) { return this.db.getTask(id)?.projectId === projectId }
   createExample(english: boolean) { return this.db.createExample(english) }
   async listProjects() { return this.db.listProjects() }

@@ -13,14 +13,17 @@ export function automationOverview(db: DatabaseSync, projectId: string): Automat
     timers.set(schedule.taskId, group)
   }
 
-  // Read just the latest status. Materializing all historical artifacts/logs is expensive.
+  // Read just the latest top-level status from the unified runs table.
   const rows = db
     .prepare(
       `
     WITH history AS (
-      SELECT 'task' AS source, task_id AS parent, id, status, started_at FROM task_runs WHERE project_id = ?
-      UNION ALL
-      SELECT 'case', test_case_id, id, status, started_at FROM runs WHERE project_id = ? AND task_run_id IS NULL
+      SELECT
+        CASE WHEN run_type = 'workflow' THEN 'task' ELSE 'case' END AS source,
+        COALESCE(automation_id, test_case_id) AS parent,
+        id, status, started_at
+      FROM runs
+      WHERE project_id = ? AND parent_run_id IS NULL
     )
     , ordered AS (
       SELECT *, ROW_NUMBER() OVER (PARTITION BY source, parent ORDER BY started_at DESC, id DESC) AS seq,
@@ -33,7 +36,7 @@ export function automationOverview(db: DatabaseSync, projectId: string): Automat
     ) WHERE seq=1
   `,
     )
-    .all(projectId, projectId)
+    .all(projectId)
   const latest = new Map(
     rows.map((row) => [
       row.source + "/" + row.parent,

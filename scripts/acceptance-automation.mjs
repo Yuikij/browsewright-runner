@@ -206,6 +206,107 @@ try {
     await fetch(base + "/api/test-cases/" + tc.id, { method: "DELETE" })
   }
   console.log("PASS when='always' teardown step executes after fail-fast stop while keeping taskRun failed")
+  // Verify unified runs table has no task_runs sibling and stores both step & workflow rows.
+  {
+    const checkDb = new DatabaseSync(join(dir, "browsewright.db"), { readOnly: true })
+    const tbls = checkDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name)
+    assert(!tbls.includes("task_runs"), "task_runs table must be gone in v15")
+    assert(checkDb.prepare("SELECT COUNT(*) AS c FROM runs WHERE run_type='step'").get().c > 0)
+    assert(checkDb.prepare("SELECT COUNT(*) AS c FROM runs WHERE run_type='workflow'").get().c >= 1)
+    checkDb.close()
+  }
+  // Verify 1-connection full-loop MCP (--project) + bw.* SDK + unified Automation API.
+  const wsClient = await connect("--project", projectId)
+  const wsToolNames = (await wsClient.listTools()).tools.map((t) => t.name)
+  for (const expected of [
+    "bw_status",
+    "bw_sdk",
+    "bw_list",
+    "bw_get",
+    "bw_save",
+    "bw_delete",
+    "bw_run",
+    "bw_runs",
+    "bw_diagnose",
+    "bw_schedule",
+    "bw_config",
+    "demo_orders",
+  ]) {
+    assert(wsToolNames.includes(expected), "Missing tool on --project MCP: " + expected)
+  }
+  const sdk = await call(wsClient, "bw_sdk")
+  assert(sdk.dts.includes("declare const bw:") && sdk.dts.includes("step<T>") && sdk.dts.includes("vision:"))
+  const urlList = await call(wsClient, "bw_config", { target: "target_urls", action: "list" })
+  assert(Array.isArray(urlList.targetUrls) && urlList.targetUrls.length >= 1)
+  const tempUrl = (await call(wsClient, "bw_config", {
+    target: "target_urls",
+    action: "upsert",
+    label: "MCP Temp URL",
+    url: "https://example.invalid/mcp-temp",
+  })).targetUrl
+  const authMeta = await call(wsClient, "bw_config", { target: "auth_profiles", action: "list" })
+  assert(!JSON.stringify(authMeta).includes("storageStateJson"))
+  const visGet = await call(wsClient, "bw_config", { target: "vision", action: "get" })
+  assert.equal(visGet.vision.provider, "disabled")
+  const savedAuto = await call(wsClient, "bw_save", {
+    kind: "script",
+    name: "bw_sdk_echo",
+    description: "Stage 2 bw.* SDK test",
+    code: `await bw.step("compute", async () => {
+  const n = bw.params.get("n")
+  const doubled = Number(n) * 2
+  bw.result.setAll({ doubled, hasBaseUrl: Boolean(bw.baseUrl) })
+  await bw.output("doubled", doubled)
+})`,
+    contract: {
+      params: [{ name: "n", type: "number", required: true }],
+      response: [
+        { name: "doubled", type: "number", required: true },
+        { name: "hasBaseUrl", type: "boolean", required: true },
+      ],
+    },
+    apiEnabled: true,
+  })
+  assert.equal(savedAuto.kind, "script")
+  const runAuto = await call(wsClient, "bw_run", { id: savedAuto.id, params: { n: 7 }, wait: true })
+  assert.equal(runAuto.status, "passed")
+  assert.deepEqual(runAuto.apiResult, { doubled: 14, hasBaseUrl: true })
+  const runDetail = await call(wsClient, "bw_runs", { runId: runAuto.runId })
+  assert.equal(runDetail.run.runType, "step")
+  assert.equal(runDetail.run.status, "passed")
+  const createdPlan = (await call(wsClient, "bw_schedule", {
+    action: "create",
+    automationId: savedAuto.id,
+    kind: "cron",
+    cronExpr: "0 9 * * *",
+    enabled: true,
+  })).plan
+  const pausedPlan = (await call(wsClient, "bw_schedule", {
+    action: "pause",
+    id: createdPlan.id,
+    expectedUpdatedAt: createdPlan.updatedAt,
+  })).plan
+  assert.equal(pausedPlan.enabled, false)
+  await call(wsClient, "bw_schedule", { action: "delete", id: createdPlan.id })
+  const publishedRel = await call(wsClient, "bw_config", {
+    target: "release",
+    action: "publish",
+    automationId: savedAuto.id,
+    expectedRevision: 0,
+    runId: runAuto.runId,
+  })
+  assert.equal(publishedRel.revision, 1)
+  assert.deepEqual(await call(wsClient, "demo_orders"), { count: 3, total: 60 })
+  // Clean up temporary automation, its wrapper task, and temp targetUrl before bw_list total === 1 check.
+  const allTasks = await api("projects/" + projectId + "/tasks")
+  for (const t of allTasks) {
+    if (t.items.length === 1 && t.items[0].caseId === savedAuto.id) {
+      await fetch(base + "/api/tasks/" + t.id, { method: "DELETE" })
+    }
+  }
+  await call(wsClient, "bw_delete", { id: savedAuto.id })
+  await call(wsClient, "bw_config", { target: "target_urls", action: "delete", id: tempUrl.id })
+  console.log("PASS 1-connection --project MCP full loop (bw_sdk/save/run/runs/schedule/config/release + demo_orders)")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)
   const demoEntry = list.automations.find((a) => a.id === taskId)
@@ -317,6 +418,7 @@ try {
   const propose = await api(grants, { scope: "propose" })
   const op = await api(grants, { scope: "operate" })
   const business = await api(grants, { scope: "published" })
+  const wsGrant = await api(grants, { scope: "workspace" })
   await stop()
   const pDb = new DatabaseSync(join(dir, "browsewright.db"))
   const due = "2020-01-02T00:00:00.000Z"
@@ -363,6 +465,13 @@ try {
   assert.equal((await scoped(business, project + "/automations")).status, 403)
   assert.equal((await scoped(business, "test-cases/other/invoke", { params: {} })).status, 403)
   assert.equal((await scoped(business, "test-cases/" + caseId + "/invoke", { targetUrlId: "other" })).status, 403)
+  assert.equal((await scoped(wsGrant, project + "/automations")).status, 200)
+  assert.equal((await scoped(wsGrant, "projects/other/automations")).status, 403)
+  assert.equal((await scoped(wsGrant, project + "/access")).status, 403)
+  assert.equal((await scoped(wsGrant, "auth/session")).status, 403)
+  env.BROWSEWRIGHT_AGENT_TOKEN = wsGrant.token
+  const scopedWsClient = await connect("--project", projectId)
+  assert.equal((await call(scopedWsClient, "bw_status")).mode, "workspace")
   env.BROWSEWRIGHT_AGENT_TOKEN = business.token
   const businessClient = await connect("--published", projectId)
   assert.deepEqual(

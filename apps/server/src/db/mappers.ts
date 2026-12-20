@@ -12,6 +12,8 @@ import type {
   TaskModeConfig,
   TaskRun,
   TestCase,
+  UnifiedRun,
+  UnifiedRunSummary,
 } from "@browsewright/shared"
 import { parseJson } from "./shared.js"
 import { decryptStoredText } from "./secrets.js"
@@ -141,10 +143,12 @@ export interface ScriptRow {
 export interface RunRow {
   id: string
   project_id: string
-  test_case_id: string
-  script_id: string
+  run_type: "step" | "workflow"
+  parent_run_id: string | null
+  automation_id: string | null
+  test_case_id: string | null
+  script_id: string | null
   kind: ExecutionRun["kind"] | null
-  task_run_id: string | null
   batch_order: number | null
   status: ExecutionRun["status"]
   started_at: string
@@ -158,35 +162,12 @@ export interface RunRow {
   precondition_summary: string | null
   runtime_outputs: string | null
   api_result: string | null
+  summary_json: string | null
   logs: string
   steps: string
   artifacts: string
   test_base_url?: string
   target_url_id?: string | null
-}
-
-export interface TaskRunRow {
-  id: string
-  project_id: string
-  task_id: string
-  status: TaskRun["status"]
-  test_base_url: string
-  target_url_id?: string | null
-  total_count: number
-  queued_count: number
-  running_count: number
-  passed_count: number
-  failed_count: number
-  skipped_count: number
-  run_ids: string
-  current_run_id: string | null
-  logs: string
-  started_at: string
-  finished_at: string | null
-  schedule_trigger_id?: string | null
-  attempt_no?: number | null
-  parent_task_run_id?: string | null
-  effective_task_mode?: string | null
 }
 
 export const mapProject = (
@@ -326,10 +307,10 @@ export const mapScript = (row: ScriptRow): ScriptArtifact => ({
 export const mapRun = (row: RunRow): ExecutionRun => ({
   id: row.id,
   projectId: row.project_id,
-  testCaseId: row.test_case_id,
-  scriptId: row.script_id,
+  testCaseId: row.test_case_id ?? "",
+  scriptId: row.script_id ?? "",
   kind: row.kind ?? "execution",
-  taskRunId: row.task_run_id ?? undefined,
+  taskRunId: row.parent_run_id ?? undefined,
   batchOrder: row.batch_order ?? undefined,
   status: row.status,
   startedAt: row.started_at,
@@ -350,26 +331,58 @@ export const mapRun = (row: RunRow): ExecutionRun => ({
   testBaseUrl: row.test_base_url ?? "",
 })
 
-export const mapTaskRun = (row: TaskRunRow): TaskRun => ({
+export const mapWorkflowRunAsTaskRun = (row: RunRow): TaskRun => {
+  const summary = parseJson<UnifiedRunSummary>(row.summary_json, {
+    totalCount: 0,
+    queuedCount: 0,
+    runningCount: 0,
+    passedCount: 0,
+    failedCount: 0,
+    skippedCount: 0,
+    runIds: [],
+  })
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    taskId: summary.taskId ?? row.automation_id ?? "",
+    status: row.status as TaskRun["status"],
+    targetUrlId: row.target_url_id ?? undefined,
+    testBaseUrl: row.test_base_url ?? "",
+    totalCount: summary.totalCount ?? 0,
+    queuedCount: summary.queuedCount ?? 0,
+    runningCount: summary.runningCount ?? 0,
+    passedCount: summary.passedCount ?? 0,
+    failedCount: summary.failedCount ?? 0,
+    skippedCount: summary.skippedCount ?? 0,
+    runIds: Array.isArray(summary.runIds) ? summary.runIds : [],
+    currentRunId: summary.currentRunId ?? undefined,
+    logs: parseJson(row.logs, [] as string[]),
+    startedAt: row.started_at,
+    finishedAt: row.finished_at ?? undefined,
+    scheduleTriggerId: summary.scheduleTriggerId ?? undefined,
+    attemptNo: summary.attemptNo ?? undefined,
+    parentTaskRunId: summary.parentTaskRunId ?? undefined,
+    effectiveTaskMode: summary.effectiveTaskMode ?? undefined,
+  }
+}
+
+export const mapUnifiedRun = (row: RunRow): UnifiedRun => ({
   id: row.id,
   projectId: row.project_id,
-  taskId: row.task_id,
+  runType: row.run_type === "workflow" ? "workflow" : "step",
+  parentRunId: row.parent_run_id ?? undefined,
+  automationId: row.automation_id ?? row.test_case_id ?? "",
+  testCaseId: row.test_case_id ?? undefined,
+  scriptId: row.script_id ?? undefined,
   status: row.status,
-  targetUrlId: row.target_url_id ?? undefined,
-  testBaseUrl: row.test_base_url,
-  totalCount: row.total_count,
-  queuedCount: row.queued_count,
-  runningCount: row.running_count,
-  passedCount: row.passed_count,
-  failedCount: row.failed_count,
-  skippedCount: row.skipped_count,
-  runIds: parseJson(row.run_ids, [] as string[]),
-  currentRunId: row.current_run_id ?? undefined,
-  logs: parseJson(row.logs, [] as string[]),
   startedAt: row.started_at,
   finishedAt: row.finished_at ?? undefined,
-  scheduleTriggerId: row.schedule_trigger_id ?? undefined,
-  attemptNo: row.attempt_no ?? undefined,
-  parentTaskRunId: row.parent_task_run_id ?? undefined,
-  effectiveTaskMode: parseJson<TaskModeConfig | undefined>(row.effective_task_mode ?? null, undefined),
+  testBaseUrl: row.test_base_url ?? "",
+  targetUrlId: row.target_url_id ?? undefined,
+  logs: parseJson(row.logs, [] as string[]),
+  steps: row.run_type === "step" ? parseJson(row.steps, [] as ExecutionRun["steps"]) : undefined,
+  artifacts: row.run_type === "step" ? parseJson(row.artifacts, [] as ExecutionRun["artifacts"]) : undefined,
+  runtimeOutputs: parseJson(row.runtime_outputs, undefined as ExecutionRun["runtimeOutputs"]),
+  apiResult: parseJson(row.api_result, undefined as ExecutionRun["apiResult"]),
+  summary: row.run_type === "workflow" ? parseJson<UnifiedRunSummary | undefined>(row.summary_json, undefined) : undefined,
 })

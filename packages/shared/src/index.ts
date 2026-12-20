@@ -12,3 +12,4 @@ export * from "./capabilities.js"
 export * from "./api.js"
 
 export * from "./automation.js"
+export * from "./script-sdk.js"

@@ -1,23 +1,17 @@
 /**
  * Browsewright MCP server（stdio）。
  *
- * 把每个「已开启 API + 有契约 + 有脚本」的用例映射成一个 MCP tool：
- *   - tools/list  ← GET  /api/mcp/tools           （契约的 params JSON Schema 即 inputSchema）
- *   - tools/call  ← POST /api/test-cases/:id/invoke（入参/出参均按契约校验）
- *
- * 这是一个独立进程，由 MCP 客户端（Cursor / Claude Desktop 等）以 stdio 方式拉起，
- * 通过 HTTP 调用正在运行的 Browsewright server，因此不直接依赖 DB / 浏览器。
- *
- * 环境变量：
- *   BROWSEWRIGHT_BASE_URL  Browsewright server 基址（默认 http://127.0.0.1:8787）
- *   BROWSEWRIGHT_TOKEN     可选；当 server 开启鉴权时，作为 browsewright_session cookie 传入
- *   BROWSEWRIGHT_MCP_NAME  可选；MCP server 名称（默认 browsewright）
+ * 模式：
+ *   - 无参数 / --published PROJECT_ID  ：仅暴露已发布业务 API tools
+ *   - --inspect / --operate / --propose PROJECT_ID ：受限运维工具
+ *   - --project / --workspace PROJECT_ID ：单连接全闭环工作区模式（11 个 bw_* 工具 + 同项目已发布业务工具）
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 import { baseUrl, authHeaders, serverName } from "./connection.js"
 import { operations } from "./operations.js"
+import { workspaceOperations } from "./workspace.js"
 
 interface McpToolDescriptor {
   testCaseId: string
@@ -52,43 +46,61 @@ async function invokeTool(testCaseId: string, params: Record<string, unknown>): 
     body: JSON.stringify({ params }),
   })
   const payload = (await response.json()) as { data?: InvokeResult } & Partial<InvokeResult>
-  // invoke 路由成功时走 ApiEnvelope（{ data }），失败时直接返回 InvokeCaseResponse。
   return payload.data ?? (payload as InvokeResult)
 }
 
 async function main() {
-  // The legacy no-argument endpoint continues to expose only published business tools.
   const [mode, projectId, ...rest] = process.argv.slice(2)
-  if (
-    mode !== undefined &&
-    (!["--inspect", "--operate", "--propose", "--published"].includes(mode) || !projectId || rest.length)
-  ) {
-    throw new Error("Usage: browsewright-runner mcp [--inspect|--operate|--propose|--published PROJECT_ID]")
+  const allowedModes = ["--inspect", "--operate", "--propose", "--published", "--project", "--workspace"]
+  if (mode !== undefined && (!allowedModes.includes(mode) || !projectId || rest.length)) {
+    throw new Error(
+      "Usage: browsewright-runner mcp [--project|--workspace|--inspect|--operate|--propose|--published PROJECT_ID]",
+    )
   }
   const published = mode === "--published"
-  if (published && !process.env.BROWSEWRIGHT_AGENT_TOKEN)
+  if (published && !process.env.BROWSEWRIGHT_AGENT_TOKEN) {
     throw Error("Scoped business calls require BROWSEWRIGHT_AGENT_TOKEN")
+  }
+  const workspace =
+    mode === "--project" || mode === "--workspace"
+      ? workspaceOperations(baseUrl, authHeaders(), projectId)
+      : undefined
   const manager =
-    mode && !published
+    mode && !published && !workspace
       ? operations(baseUrl, authHeaders(), projectId, mode === "--operate", mode === "--propose")
       : undefined
-  const server = new Server({ name: serverName, version: "0.1.0" }, { capabilities: { tools: {} } })
+
+  const server = new Server({ name: serverName, version: "0.2.0" }, { capabilities: { tools: {} } })
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     if (manager) return { tools: manager.tools }
-    const tools = await fetchTools(projectId)
-    return {
-      tools: tools.map((tool) => ({
+    const bizTools = (await fetchTools(projectId))
+      .filter((tool) => !workspace || !tool.name.startsWith("bw_"))
+      .map((tool) => ({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema,
-      })),
+      }))
+    if (workspace) {
+      return { tools: [...workspace.tools, ...bizTools] }
     }
+    return { tools: bizTools }
   })
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const toolName = request.params.name
     const args = (request.params.arguments ?? {}) as Record<string, unknown>
+    if (workspace && toolName.startsWith("bw_")) {
+      try {
+        const payload = await workspace.call(toolName, args)
+        return { content: [{ type: "text" as const, text: JSON.stringify(payload) }], structuredContent: payload }
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: error instanceof Error ? error.message : "Workspace tool failed" }],
+        }
+      }
+    }
     if (manager) {
       try {
         const payload = await manager.call(toolName, args)
@@ -130,7 +142,6 @@ async function main() {
 
   const transport = new StdioServerTransport()
   await server.connect(transport)
-  // stdio 模式下不要往 stdout 打印任何非协议内容；日志走 stderr。
   process.stderr.write(`[browsewright-mcp] connected, base=${baseUrl}\n`)
 }
 

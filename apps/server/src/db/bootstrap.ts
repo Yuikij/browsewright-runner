@@ -46,12 +46,12 @@ export const importState = (db: DatabaseSync, state: PersistedState) => {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const insertRun = db.prepare(`
-    INSERT INTO runs (id, project_id, test_case_id, script_id, kind, task_run_id, batch_order, status, started_at, finished_at, current_viewport, logs, steps, artifacts, test_base_url)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO runs (id, project_id, run_type, parent_run_id, automation_id, test_case_id, script_id, kind, batch_order, status, started_at, finished_at, current_viewport, logs, steps, artifacts, test_base_url)
+    VALUES (?, ?, 'step', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
-  const insertTaskRun = db.prepare(`
-    INSERT INTO task_runs (id, project_id, task_id, status, test_base_url, total_count, queued_count, running_count, passed_count, failed_count, skipped_count, run_ids, current_run_id, logs, started_at, finished_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const insertWorkflowRun = db.prepare(`
+    INSERT INTO runs (id, project_id, run_type, parent_run_id, automation_id, test_case_id, script_id, kind, batch_order, status, started_at, finished_at, current_viewport, summary_json, logs, steps, artifacts, test_base_url)
+    VALUES (?, ?, 'workflow', NULL, ?, NULL, NULL, 'execution', NULL, ?, ?, ?, '', ?, ?, '[]', '[]', ?)
   `)
   const insertTargetUrl = db.prepare(`
     INSERT INTO target_urls (id, project_id, label, url, is_primary, created_at, updated_at)
@@ -112,10 +112,11 @@ export const importState = (db: DatabaseSync, state: PersistedState) => {
       insertRun.run(
         item.id,
         item.projectId,
+        item.taskRunId ?? null,
+        item.testCaseId,
         item.testCaseId,
         item.scriptId,
         item.kind ?? "execution",
-        item.taskRunId ?? null,
         item.batchOrder ?? null,
         item.status,
         item.startedAt,
@@ -128,23 +129,30 @@ export const importState = (db: DatabaseSync, state: PersistedState) => {
       ),
     )
     state.taskRuns.forEach((item) =>
-      insertTaskRun.run(
+      insertWorkflowRun.run(
         item.id,
         item.projectId,
         item.taskId,
         item.status,
-        item.testBaseUrl,
-        item.totalCount,
-        item.queuedCount,
-        item.runningCount,
-        item.passedCount,
-        item.failedCount,
-        item.skippedCount,
-        JSON.stringify(item.runIds),
-        item.currentRunId ?? null,
-        JSON.stringify(item.logs),
         item.startedAt,
         item.finishedAt ?? null,
+        JSON.stringify({
+          taskId: item.taskId,
+          totalCount: item.totalCount,
+          queuedCount: item.queuedCount,
+          runningCount: item.runningCount,
+          passedCount: item.passedCount,
+          failedCount: item.failedCount,
+          skippedCount: item.skippedCount,
+          runIds: item.runIds,
+          currentRunId: item.currentRunId ?? undefined,
+          scheduleTriggerId: item.scheduleTriggerId ?? undefined,
+          attemptNo: item.attemptNo ?? undefined,
+          parentTaskRunId: item.parentTaskRunId ?? undefined,
+          effectiveTaskMode: item.effectiveTaskMode ?? undefined,
+        }),
+        JSON.stringify(item.logs),
+        item.testBaseUrl,
       ),
     )
     db.exec("COMMIT")

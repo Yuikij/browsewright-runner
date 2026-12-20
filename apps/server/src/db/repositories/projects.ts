@@ -52,11 +52,10 @@ export const upsertProject = (db: DatabaseSync, input: UpsertProjectRequest & { 
  * 删除项目及其关联数据，返回被删除的 run id（用于清理产物目录）。
  */
 export const deleteProject = (db: DatabaseSync, projectId: string): string[] => {
-  const runIds = (db.prepare("SELECT id FROM runs WHERE project_id = ?").all(projectId) as Array<{ id: string }>).map((row) => row.id)
+  const runIds = (db.prepare("SELECT id FROM runs WHERE project_id = ? AND run_type = 'step'").all(projectId) as Array<{ id: string }>).map((row) => row.id)
   db.exec("BEGIN")
   try {
     db.prepare("DELETE FROM runs WHERE project_id = ?").run(projectId)
-    db.prepare("DELETE FROM task_runs WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM schedule_triggers WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM tasks WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM auth_profile_states WHERE auth_profile_id IN (SELECT id FROM auth_profiles WHERE project_id = ?)").run(projectId)

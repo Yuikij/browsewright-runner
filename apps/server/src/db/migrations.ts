@@ -154,6 +154,165 @@ const migrations: DatabaseMigration[] = [
       `)
     },
   },
+  {
+    version: 15,
+    name: "unified_runs_table_and_prune_legacy",
+    run: (db) => {
+      const safeParse = (raw: unknown, fallback: unknown) => {
+        if (typeof raw !== "string" || !raw) return fallback
+        try {
+          return JSON.parse(raw)
+        } catch {
+          return fallback
+        }
+      }
+
+      const needsRebuild = !hasColumn(db, "runs", "run_type") || hasTable(db, "task_runs")
+      if (needsRebuild) {
+        db.exec(`
+          DROP TABLE IF EXISTS runs_v15;
+          CREATE TABLE runs_v15 (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            run_type TEXT NOT NULL DEFAULT 'step',
+            parent_run_id TEXT,
+            automation_id TEXT,
+            test_case_id TEXT,
+            script_id TEXT,
+            kind TEXT NOT NULL DEFAULT 'execution',
+            batch_order INTEGER,
+            status TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            current_viewport TEXT NOT NULL DEFAULT '',
+            live_viewport TEXT,
+            pending_human_handoff TEXT,
+            orchestration_phase TEXT,
+            current_precondition_case_id TEXT,
+            completed_precondition_case_ids TEXT,
+            precondition_summary TEXT,
+            runtime_outputs TEXT,
+            api_result TEXT,
+            summary_json TEXT,
+            logs TEXT NOT NULL DEFAULT '[]',
+            steps TEXT NOT NULL DEFAULT '[]',
+            artifacts TEXT NOT NULL DEFAULT '[]',
+            test_base_url TEXT NOT NULL DEFAULT '',
+            target_url_id TEXT,
+            FOREIGN KEY(project_id) REFERENCES projects(id)
+          );
+        `)
+
+        if (hasTable(db, "runs")) {
+          const parentExpr = hasColumn(db, "runs", "parent_run_id")
+            ? "parent_run_id"
+            : hasColumn(db, "runs", "task_run_id")
+              ? "task_run_id"
+              : "NULL"
+          const autoExpr = hasColumn(db, "runs", "automation_id") ? "automation_id" : "test_case_id"
+          const runTypeExpr = hasColumn(db, "runs", "run_type") ? "run_type" : "'step'"
+          const apiResultExpr = hasColumn(db, "runs", "api_result") ? "api_result" : "NULL"
+          const summaryExpr = hasColumn(db, "runs", "summary_json") ? "summary_json" : "NULL"
+          const targetUrlExpr = hasColumn(db, "runs", "target_url_id") ? "target_url_id" : "NULL"
+          const liveViewportExpr = hasColumn(db, "runs", "live_viewport") ? "live_viewport" : "NULL"
+          const handoffExpr = hasColumn(db, "runs", "pending_human_handoff") ? "pending_human_handoff" : "NULL"
+          const phaseExpr = hasColumn(db, "runs", "orchestration_phase") ? "orchestration_phase" : "NULL"
+          const curPreExpr = hasColumn(db, "runs", "current_precondition_case_id") ? "current_precondition_case_id" : "NULL"
+          const donePreExpr = hasColumn(db, "runs", "completed_precondition_case_ids") ? "completed_precondition_case_ids" : "NULL"
+          const preSumExpr = hasColumn(db, "runs", "precondition_summary") ? "precondition_summary" : "NULL"
+          const outputsExpr = hasColumn(db, "runs", "runtime_outputs") ? "runtime_outputs" : "NULL"
+          const batchExpr = hasColumn(db, "runs", "batch_order") ? "batch_order" : "NULL"
+          const kindExpr = hasColumn(db, "runs", "kind") ? "kind" : "'execution'"
+          const baseUrlExpr = hasColumn(db, "runs", "test_base_url") ? "test_base_url" : "''"
+
+          db.exec(`
+            INSERT INTO runs_v15 (
+              id, project_id, run_type, parent_run_id, automation_id, test_case_id, script_id, kind, batch_order,
+              status, started_at, finished_at, current_viewport, live_viewport, pending_human_handoff,
+              orchestration_phase, current_precondition_case_id, completed_precondition_case_ids, precondition_summary,
+              runtime_outputs, api_result, summary_json, logs, steps, artifacts, test_base_url, target_url_id
+            )
+            SELECT
+              id, project_id, ${runTypeExpr}, ${parentExpr}, ${autoExpr}, test_case_id, script_id, ${kindExpr}, ${batchExpr},
+              status, started_at, finished_at, current_viewport, ${liveViewportExpr}, ${handoffExpr},
+              ${phaseExpr}, ${curPreExpr}, ${donePreExpr}, ${preSumExpr},
+              ${outputsExpr}, ${apiResultExpr}, ${summaryExpr}, logs, steps, artifacts, ${baseUrlExpr}, ${targetUrlExpr}
+            FROM runs
+          `)
+        }
+
+        if (hasTable(db, "task_runs")) {
+          const rows = db.prepare("SELECT * FROM task_runs").all() as Array<Record<string, unknown>>
+          const insertWorkflow = db.prepare(`
+            INSERT OR REPLACE INTO runs_v15 (
+              id, project_id, run_type, parent_run_id, automation_id, test_case_id, script_id, kind, batch_order,
+              status, started_at, finished_at, current_viewport, live_viewport, pending_human_handoff,
+              orchestration_phase, current_precondition_case_id, completed_precondition_case_ids, precondition_summary,
+              runtime_outputs, api_result, summary_json, logs, steps, artifacts, test_base_url, target_url_id
+            ) VALUES (?, ?, 'workflow', NULL, ?, NULL, NULL, 'execution', NULL, ?, ?, ?, '', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', '[]', ?, ?)
+          `)
+          for (const row of rows) {
+            const summary = {
+              taskId: String(row.task_id),
+              totalCount: Number(row.total_count ?? 0),
+              queuedCount: Number(row.queued_count ?? 0),
+              runningCount: Number(row.running_count ?? 0),
+              passedCount: Number(row.passed_count ?? 0),
+              failedCount: Number(row.failed_count ?? 0),
+              skippedCount: Number(row.skipped_count ?? 0),
+              runIds: safeParse(row.run_ids, []),
+              currentRunId: row.current_run_id ? String(row.current_run_id) : undefined,
+              scheduleTriggerId: row.schedule_trigger_id ? String(row.schedule_trigger_id) : undefined,
+              attemptNo: row.attempt_no !== null && row.attempt_no !== undefined ? Number(row.attempt_no) : undefined,
+              parentTaskRunId: row.parent_task_run_id ? String(row.parent_task_run_id) : undefined,
+              effectiveTaskMode: safeParse(row.effective_task_mode, undefined),
+            }
+            insertWorkflow.run(
+              String(row.id),
+              String(row.project_id),
+              String(row.task_id),
+              String(row.status),
+              String(row.started_at),
+              row.finished_at ? String(row.finished_at) : null,
+              JSON.stringify(summary),
+              typeof row.logs === "string" ? row.logs : "[]",
+              typeof row.test_base_url === "string" ? row.test_base_url : "",
+              row.target_url_id ? String(row.target_url_id) : null,
+            )
+          }
+        }
+
+        db.exec(`
+          DROP TABLE IF EXISTS runs;
+          DROP TABLE IF EXISTS task_runs;
+          ALTER TABLE runs_v15 RENAME TO runs;
+        `)
+      }
+
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_runs_project_id ON runs(project_id);
+        CREATE INDEX IF NOT EXISTS idx_runs_parent_run_id ON runs(parent_run_id);
+        CREATE INDEX IF NOT EXISTS idx_runs_automation_id ON runs(automation_id);
+        CREATE INDEX IF NOT EXISTS idx_runs_project_type_started ON runs(project_id, run_type, started_at DESC);
+      `)
+
+      const deadTables = [
+        "agent_steps",
+        "agent_sessions",
+        "git_auth_profiles",
+        "llm_session",
+        "llm_states",
+        "project_workspaces",
+        "recorder_sessions",
+        "task_control_commands",
+        "task_leases",
+        "validation_tasks",
+      ]
+      for (const table of deadTables) {
+        db.exec(`DROP TABLE IF EXISTS ${table};`)
+      }
+    },
+  },
 ]
 
 const hasTable = (db: DatabaseSync, tableName: string) => {
@@ -161,6 +320,12 @@ const hasTable = (db: DatabaseSync, tableName: string) => {
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(tableName) as { name?: string } | undefined
   return Boolean(row?.name)
+}
+
+const hasColumn = (db: DatabaseSync, tableName: string, columnName: string) => {
+  if (!hasTable(db, tableName)) return false
+  const columns = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>
+  return columns.some((column) => column.name === columnName)
 }
 
 const ensureColumn = (db: DatabaseSync, tableName: string, columnName: string, definition: string) => {

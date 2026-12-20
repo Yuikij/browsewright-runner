@@ -56,7 +56,7 @@ const select = (c: TestCase) => ({
 type Item = ReturnType<typeof select>
 type Snapshot = { root: Item; dependencies: Item[] }
 export type Release = { revision: number; snapshot: Snapshot }
-export type Scope = "inspect" | "operate" | "propose" | "published"
+export type Scope = "inspect" | "operate" | "propose" | "published" | "workspace"
 export type Grant = { id: string; projectId: string; scope: Scope }
 export class Delivery {
   constructor(private sql: DatabaseSync) {}
@@ -176,7 +176,7 @@ export class Delivery {
     const row = this.sql
       .prepare(
         `SELECT r.id,r.status,r.api_result FROM run_checks c JOIN runs r ON r.id=c.run_id
-      WHERE c.case_id=? AND c.fingerprint=? AND r.project_id=? AND r.script_id=? AND r.task_run_id IS NULL
+      WHERE c.case_id=? AND c.fingerprint=? AND r.project_id=? AND r.script_id=? AND r.parent_run_id IS NULL AND r.run_type='step'
       ORDER BY r.started_at DESC LIMIT 1`,
       )
       .get(

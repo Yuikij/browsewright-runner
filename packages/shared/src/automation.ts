@@ -1,5 +1,6 @@
-import type { RunStatus } from "./run.js"
-import type { ScheduleTrigger } from "./task.js"
+import type { CaseContract } from "./contract.js"
+import type { RunArtifact, RunStatus, RuntimeOutput, ExecutionStep } from "./run.js"
+import type { ScheduleTrigger, TaskItem, TaskModeConfig, TaskRunStatus } from "./task.js"
 
 /** Public overview. No script bodies, endpoint URLs, secrets, logs or output values. */
 export interface AutomationOverview {
@@ -46,4 +47,92 @@ export interface DiagnosticStep {
   caseId: string
   targetUrlId?: string
   diagnosis?: FailureDiagnosis
+}
+
+export type AutomationKind = "script" | "workflow"
+export type AutomationStep = TaskItem
+
+export interface AutomationDetail {
+  id: string
+  projectId: string
+  kind: AutomationKind
+  name: string
+  description?: string
+  /** For kind="script": latest script source code and execution defaults. */
+  latestScriptId?: string
+  code?: string
+  contract?: CaseContract
+  apiIntended?: boolean
+  apiEnabled?: boolean
+  targetUrlId?: string
+  authProfileId?: string
+  releases?: { revision: number; runId: string; scriptId?: string; sourceRevision?: number | null; createdAt: string }[]
+  verifiedRunId?: string | null
+  /** For kind="workflow": ordered steps and execution mode. */
+  steps?: AutomationStep[]
+  executionMode?: TaskModeConfig
+  /** Associated schedules and latest top-level run summary. */
+  schedules: ScheduleTrigger[]
+  latestRun?: {
+    id: string
+    runType: "step" | "workflow"
+    status: RunStatus | TaskRunStatus
+    startedAt: string
+    finishedAt?: string
+  }
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface UpsertAutomationRequest {
+  id?: string
+  kind: AutomationKind
+  name: string
+  description?: string
+  /** Script fields (kind="script") */
+  code?: string
+  targetUrlId?: string | null
+  authProfileId?: string | null
+  contract?: CaseContract
+  apiEnabled?: boolean
+  /** Workflow fields (kind="workflow") */
+  steps?: AutomationStep[]
+  executionMode?: TaskModeConfig
+}
+
+export interface UnifiedRunSummary {
+  taskId?: string
+  totalCount: number
+  queuedCount: number
+  runningCount: number
+  passedCount: number
+  failedCount: number
+  skippedCount: number
+  runIds: string[]
+  currentRunId?: string
+  scheduleTriggerId?: string
+  attemptNo?: number
+  parentTaskRunId?: string
+  effectiveTaskMode?: TaskModeConfig
+}
+
+export interface UnifiedRun {
+  id: string
+  projectId: string
+  runType: "step" | "workflow"
+  parentRunId?: string
+  automationId: string
+  testCaseId?: string
+  scriptId?: string
+  status: RunStatus | TaskRunStatus
+  startedAt: string
+  finishedAt?: string
+  testBaseUrl: string
+  targetUrlId?: string
+  logs: string[]
+  steps?: ExecutionStep[]
+  artifacts?: RunArtifact[]
+  runtimeOutputs?: RuntimeOutput[]
+  apiResult?: Record<string, unknown>
+  summary?: UnifiedRunSummary
 }

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { z } from "zod"
-import { actor, authEnabled, getRequestUser } from "../auth.js"
+import { actor, agentGrant, authEnabled, getRequestUser } from "../auth.js"
 import { store } from "../store.js"
 import { fail } from "../db/delivery.js"
 
@@ -13,6 +13,11 @@ const parse = <T>(schema: z.ZodType<T>, value: unknown) => {
 function owner(request: FastifyRequest) {
   if (authEnabled && getRequestUser(request)?.role !== "admin") fail(403, "Administrator required")
   return actor(request)
+}
+function ownerOrWorkspace(request: FastifyRequest) {
+  const grant = agentGrant(request)
+  if (grant?.scope === "workspace") return grant.id
+  return owner(request)
 }
 const revision = z.number().int().nonnegative()
 export async function deliveryRoutes(app: FastifyInstance) {
@@ -36,7 +41,7 @@ export async function deliveryRoutes(app: FastifyInstance) {
   })
   app.post<Route>(base + "/access", async (req) => {
     const { scope } = parse(
-      z.object({ scope: z.enum(["inspect", "operate", "propose", "published"]) }).strict(),
+      z.object({ scope: z.enum(["inspect", "operate", "propose", "published", "workspace"]) }).strict(),
       req.body,
     )
     return { data: d.issue(req.params.projectId, scope, owner(req)) }
@@ -58,7 +63,7 @@ export async function deliveryRoutes(app: FastifyInstance) {
       ]),
       req.body,
     )
-    return { data: d.publish(projectId, caseId, owner(req), change) }
+    return { data: d.publish(projectId, caseId, ownerOrWorkspace(req), change) }
   })
   app.post<Route>(cases + "/proposals", async (req) => {
     const { projectId, caseId } = req.params

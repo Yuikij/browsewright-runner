@@ -188,6 +188,35 @@ type RetryRuntime = <T>(fn: (attempt: number) => Promise<T> | T, options?: {
   shouldRetry?: (error: unknown, attempt: number) => boolean | Promise<boolean>
 }) => Promise<T>
 
+export interface BwRuntime {
+  readonly baseUrl: string
+  step: {
+    <T>(title: string, body: () => Promise<T>): Promise<T>
+    <T>(title: string, purpose: string, body: () => Promise<T>): Promise<T>
+  }
+  params: ParamsRuntime
+  result: ResultRuntime
+  output: OutputsRuntime["add"]
+  input: InputsRuntime["get"]
+  report: ReportRuntime
+  vision: {
+    ocr: AiRuntime["readText"]
+    analyze: AiRuntime["analyzeImage"]
+    withRetry: AiRuntime["withImageRetry"]
+  }
+  human: HumanRuntime
+  retry: RetryRuntime
+  loop: LoopRuntime
+  waitUntil: ScheduleRuntime["waitUntil"]
+  risk: RiskRuntime
+  http: HttpRuntime
+  files: FilesRuntime
+  temp: TempRuntime
+  guard: GuardRuntime
+  tables: TablesRuntime
+  knowledge: KnowledgeRuntime
+}
+
 type ScriptExecutor = (
   page: Page,
   expectValue: typeof expect,
@@ -211,6 +240,7 @@ type ScriptExecutor = (
   files: FilesRuntime,
   tables: TablesRuntime,
   knowledge: KnowledgeRuntime,
+  bw: BwRuntime,
 ) => Promise<void>
 
 const AsyncExecutor = Object.getPrototypeOf(async function () {
@@ -1008,7 +1038,46 @@ export const executeScriptInSession = async ({
     remove: unavailableKnowledge,
   }
 
-  const executor = new AsyncExecutor("page", "expect", "human", "ai", "test", "getBaseUrl", "step", "outputs", "inputs", "temp", "guard", "schedule", "loop", "retry", "http", "risk", "report", "params", "result", "files", "tables", "knowledge", body)
+  const bwStep: BwRuntime["step"] = <T>(
+    title: string,
+    purposeOrBody: string | (() => Promise<T>),
+    body?: () => Promise<T>,
+  ): Promise<T> => {
+    if (typeof purposeOrBody === "function") {
+      return step(title, title, purposeOrBody)
+    }
+    return step(title, purposeOrBody, body!)
+  }
+
+  const bw: BwRuntime = {
+    get baseUrl() {
+      return getBaseUrl()
+    },
+    step: bwStep,
+    params,
+    result,
+    output: outputs.add,
+    input: inputs.get,
+    report,
+    vision: {
+      ocr: ai.readText,
+      analyze: ai.analyzeImage,
+      withRetry: ai.withImageRetry,
+    },
+    human,
+    retry,
+    loop,
+    waitUntil: schedule.waitUntil,
+    risk,
+    http,
+    files,
+    temp,
+    guard,
+    tables,
+    knowledge: knowledgeRuntime,
+  }
+
+  const executor = new AsyncExecutor("page", "expect", "human", "ai", "test", "getBaseUrl", "step", "outputs", "inputs", "temp", "guard", "schedule", "loop", "retry", "http", "risk", "report", "params", "result", "files", "tables", "knowledge", "bw", body)
 
   const scriptExecution = async () => {
     // deadline 预热：浏览器/登录/初始页面已在 at 之前就绪，这里卡到精确时刻再跑正文（抢占动作）。
@@ -1016,7 +1085,7 @@ export const executeScriptInSession = async ({
     if (deadlineWaitUntil) {
       await schedule.waitUntil(deadlineWaitUntil)
     }
-    await executor(instrumentedPage, expect, human, ai, test, getBaseUrl, step, outputs, inputs, temp, guard, schedule, loop, retry, http, risk, report, params, result, files, tables, knowledgeRuntime)
+    await executor(instrumentedPage, expect, human, ai, test, getBaseUrl, step, outputs, inputs, temp, guard, schedule, loop, retry, http, risk, report, params, result, files, tables, knowledgeRuntime, bw)
     await testChain
   }
 

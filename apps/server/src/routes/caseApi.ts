@@ -261,12 +261,21 @@ export async function caseApiRoutes(app: FastifyInstance) {
       .parse(request.body ?? {})
     const grant=agentGrant(request)
     if(grant){
-      const pinned=store.delivery.current(params.testCaseId)
-      if(!pinned || pinned.snapshot.root.projectId!==grant.projectId || body.targetUrlId!==undefined){
-        reply.code(403)
-        return {ok:false,status:"forbidden"}
+      if(grant.scope==="workspace"){
+        const tc=await store.getTestCase(params.testCaseId)
+        if(!tc||tc.projectId!==grant.projectId){
+          reply.code(403)
+          return {ok:false,status:"forbidden"}
+        }
+        store.delivery.event(grant.projectId,grant.id,"invoke",params.testCaseId)
+      }else{
+        const pinned=store.delivery.current(params.testCaseId)
+        if(!pinned || pinned.snapshot.root.projectId!==grant.projectId || body.targetUrlId!==undefined){
+          reply.code(403)
+          return {ok:false,status:"forbidden"}
+        }
+        store.delivery.event(grant.projectId,grant.id,"invoke",params.testCaseId+"@"+pinned.revision)
       }
-      store.delivery.event(grant.projectId,grant.id,"invoke",params.testCaseId+"@"+pinned.revision)
     }
     let invokeParams = body.params
     if (invokeParams === undefined) {

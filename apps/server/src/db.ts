@@ -35,6 +35,9 @@ import {
   listTaskRunsForTask,
   listTestCases,
   listTasks,
+  listUnifiedRuns,
+  getUnifiedRunWithChildren,
+  type ListUnifiedRunsOptions,
   setSetting,
   updateTestCaseContract,
   setTestCaseApiEnabled,
@@ -469,6 +472,14 @@ export class BrowsewrightDatabase {
 
   deleteRun(runId: string) {
     deleteRunById(this.db, runId)
+  }
+
+  listUnifiedRuns(projectId: string, opts?: ListUnifiedRunsOptions) {
+    return listUnifiedRuns(this.db, projectId, opts)
+  }
+
+  getUnifiedRunWithChildren(runId: string) {
+    return getUnifiedRunWithChildren(this.db, runId)
   }
 
   upsertTestCase(input: UpsertTestCaseRequest & { id: string }) {
