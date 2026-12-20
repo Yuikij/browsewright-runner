@@ -1,4 +1,4 @@
-import { mkdir, readdir } from "node:fs/promises"
+import { access, mkdir, readdir, unlink } from "node:fs/promises"
 import { basename, extname, join } from "node:path"
 import type { Browser, BrowserContext, Page } from "@playwright/test"
 import type { ExecutionRun, RunArtifact } from "@browsewright/shared"
@@ -260,10 +260,24 @@ export const createRunnerSession = async ({
     }
     browser = context.browser()
     await phase(`持久浏览器上下文已启动（耗时 ${sinceStart()}）`)
-    // 向后兼容：首次（目录还空）用已有 storageState 播种 cookie/localStorage，
-    // 之后登录态由目录自身保留，不再依赖注入。已有 cookie 则跳过，避免覆盖最新态。
+    // 向后兼容：首次（目录还空）用已有 storageState 播种 cookie/localStorage；
+    // 若存在 .reseed-storage-state 标记（刚通过插件/CDP 导入新登录态），强制写入新 cookies 后移除标记。
     if (storageStateJson) {
-      await seedPersistentContext(context, storageStateJson).catch(() => undefined)
+      const reseedMarker = join(userDataDir!, ".reseed-storage-state")
+      const shouldForceReseed = await access(reseedMarker).then(() => true, () => false)
+      if (shouldForceReseed) {
+        try {
+          const parsed = JSON.parse(storageStateJson) as { cookies?: Parameters<BrowserContext["addCookies"]>[0] }
+          if (Array.isArray(parsed.cookies) && parsed.cookies.length > 0) {
+            await context.addCookies(parsed.cookies)
+            await phase(`已从最新导入的登录态强制更新持久 profile（${parsed.cookies.length} 个 Cookie）`)
+          }
+        } finally {
+          await unlink(reseedMarker).catch(() => undefined)
+        }
+      } else {
+        await seedPersistentContext(context, storageStateJson).catch(() => undefined)
+      }
     }
   } else {
     await phase(`启动浏览器（耗时 ${sinceStart()}）…`)

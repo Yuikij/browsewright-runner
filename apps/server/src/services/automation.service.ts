@@ -261,12 +261,13 @@ export class AutomationService {
 
     const tc = this.db.getTestCase(id)
     if (!tc || tc.projectId !== projectId) fail(404, "Automation not found")
+    const effectiveTargetUrlId = opts.targetUrlId ?? tc.defaultTargetUrlId
 
     if (opts.params !== undefined || (tc.apiEnabled && tc.contract)) {
       const res = await this.runService.invokeCase({
         testCaseId: tc.id,
         params: opts.params,
-        targetUrlId: opts.targetUrlId,
+        targetUrlId: effectiveTargetUrlId,
       })
       const runRecord = res.runId ? this.db.getRun(res.runId) : undefined
       return {
@@ -284,7 +285,7 @@ export class AutomationService {
       projectId,
       testCaseId: tc.id,
       scriptId: tc.latestScriptId,
-      targetUrlId: opts.targetUrlId,
+      targetUrlId: effectiveTargetUrlId,
     })
     if (!wait) {
       return { runId: started.id, kind: "script" as const, status: started.status }

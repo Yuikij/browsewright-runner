@@ -1,6 +1,8 @@
+import { mkdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { BrowsewrightDatabase } from "./db.js"
 import { buildOutboxItems } from "./outbox.js"
-import { appOrigin, createId, dataDir, now, removeArtifactDirs } from "./services/common.js"
+import { appOrigin, createId, dataDir, now, removeArtifactDirs, resolvePersistentProfileDir } from "./services/common.js"
 import { SuiteService } from "./services/suite.service.js"
 import { TaskService } from "./services/task.service.js"
 import { VisionService } from "./services/vision.service.js"
@@ -253,12 +255,18 @@ class PersistentStore {
     }
 
     const postLoginUrl = input.postLoginUrl?.trim()
-    return this.db.upsertAuthProfileState(
+    const savedState = this.db.upsertAuthProfileState(
       profileId,
       resolved.id,
       input.storageStateJson,
       postLoginUrl ? postLoginUrl : null,
     )
+    if (profile.usePersistentProfile !== false) {
+      const profileDir = resolvePersistentProfileDir(profileId)
+      await mkdir(profileDir, { recursive: true })
+      await writeFile(join(profileDir, ".reseed-storage-state"), now(), "utf8").catch(() => undefined)
+    }
+    return savedState
   }
 
   async importAuthProfileStateFromCdp(

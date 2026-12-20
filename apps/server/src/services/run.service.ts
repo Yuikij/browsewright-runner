@@ -312,7 +312,8 @@ export class RunService {
       } else if (targetTestCase.authProfileId) {
         const authProfile = this.db.getAuthProfile(targetTestCase.authProfileId)
         if (authProfile) {
-          if (authProfile.usePersistentProfile !== false) {
+          const usePersistent = authProfile.usePersistentProfile !== false
+          if (usePersistent) {
             targetUserDataDir = resolvePersistentProfileDir(authProfile.id)
           }
           const runTargetUrlId = run.targetUrlId
@@ -322,7 +323,7 @@ export class RunService {
           const stateRow = this.db.getAuthProfileState(authProfile.id, runTargetUrlId)
           let isValid = false
           if (stateRow?.storageStateJson) {
-            if (authProfile.validationScript) {
+            if (!usePersistent && authProfile.validationScript) {
               run.logs.push(`[${new Date().toLocaleTimeString()}] 执行鉴权验证脚本...`)
               await onUpdate()
               const result = await validateAuthState({
@@ -337,6 +338,7 @@ export class RunService {
                 await onUpdate()
               }
             } else {
+              // 持久 profile 直接复用磁盘目录内的会话与旋转 token，避免在临时浏览器里提前消费掉一次性 refresh token。
               isValid = true
             }
           }
