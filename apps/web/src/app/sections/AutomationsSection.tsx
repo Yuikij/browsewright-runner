@@ -191,19 +191,45 @@ export function AutomationsSection({ controller: c }: { controller: ReadyWorkspa
                   ) : (
                     <span className="text-sm text-muted-foreground">{t("home.notRun")}</span>
                   )}
-                  {isTask && (
-                    <Button
-                      size="sm"
-                      disabled={
-                        c.busy || ["running", "queued", "paused", "cancelling"].includes(item.latest?.status ?? "")
-                      }
-                      variant="ghost"
-                      onClick={() => void c.startTaskRun(item.id)}
-                    >
-                      <Play size={13} />
-                      {t("home.run")}
-                    </Button>
-                  )}
+                  {(() => {
+                    const tc = isTask ? undefined : c.testCases.find((itemCase) => itemCase.id === item.id)
+                    const canRun = isTask || Boolean(tc?.latestScriptId)
+                    if (!canRun) return null
+                    return (
+                      <Button
+                        size="sm"
+                        disabled={
+                          c.busy || ["running", "queued", "paused", "cancelling"].includes(item.latest?.status ?? "")
+                        }
+                        variant="ghost"
+                        onClick={async () => {
+                          if (isTask) {
+                            await c.startTaskRun(item.id)
+                            return
+                          }
+                          if (!tc?.latestScriptId) return
+                          try {
+                            const res = await request<{ run: { id: string } }>(apiRoutes.runs.create(), {
+                              method: "POST",
+                              body: JSON.stringify({
+                                projectId: project,
+                                testCaseId: tc.id,
+                                scriptId: tc.latestScriptId,
+                                targetUrlId: tc.defaultTargetUrlId,
+                              }),
+                            })
+                            window.location.hash =
+                              "/runs?" + new URLSearchParams({ projectId: project, runId: res.data.run.id })
+                          } catch (err) {
+                            setError((err as Error).message)
+                          }
+                        }}
+                      >
+                        <Play size={13} />
+                        {t("home.run")}
+                      </Button>
+                    )
+                  })()}
                   <Button size="sm" variant="secondary" onClick={() => edit(item)}>
                     {t(isTask ? "home.manage" : "home.editCase")}
                     <ChevronRight size={14} />

@@ -58,16 +58,41 @@ export function RunsSection({ controller }: RunsSectionProps) {
     }))
   }, [taskRuns, executionRuns])
 
-  // Filter task runs based on selected status tab
-  const filteredTaskRuns = useMemo(() => {
-    return taskRunsWithCurrentRun.filter(({ taskRun }) => {
+  const standaloneRuns = useMemo(
+    () => executionRuns.filter((run) => !run.taskRunId),
+    [executionRuns],
+  )
+
+  const timelineItems = useMemo(() => {
+    const items = [
+      ...taskRunsWithCurrentRun.map(({ taskRun, currentRun }) => ({
+        kind: "workflow" as const,
+        id: taskRun.id,
+        status: taskRun.status,
+        startedAt: taskRun.startedAt,
+        taskRun,
+        currentRun,
+      })),
+      ...standaloneRuns.map((run) => ({
+        kind: "script" as const,
+        id: run.id,
+        status: run.status,
+        startedAt: run.startedAt,
+        run,
+      })),
+    ]
+    return items.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+  }, [taskRunsWithCurrentRun, standaloneRuns])
+
+  const filteredTimelineItems = useMemo(() => {
+    return timelineItems.filter((item) => {
       if (statusFilter === "all") return true
-      if (statusFilter === "running") return taskRun.status === "running" || taskRun.status === "queued"
-      if (statusFilter === "passed") return taskRun.status === "passed"
-      if (statusFilter === "failed") return taskRun.status === "failed"
+      if (statusFilter === "running") return item.status === "running" || item.status === "queued" || item.status === "awaiting_human"
+      if (statusFilter === "passed") return item.status === "passed"
+      if (statusFilter === "failed") return item.status === "failed"
       return true
     })
-  }, [taskRunsWithCurrentRun, statusFilter])
+  }, [timelineItems, statusFilter])
 
   const currentTaskRuns = useMemo(() => {
     if (!activeTaskRun) {
@@ -195,12 +220,14 @@ export function RunsSection({ controller }: RunsSectionProps) {
         executionFailCount={executionFailCount}
         executionPassCount={executionPassCount}
         executionRuns={executionRuns}
-        filteredTaskRuns={filteredTaskRuns}
+        filteredTimelineItems={filteredTimelineItems}
         hasActiveExecution={hasActiveExecution}
         onClearRuns={() => clearRuns(selectedProject.id)}
+        onDeleteRun={handleDeleteRun}
         onDeleteTemporaryRun={handleDeleteRun}
         onOpenTask={handleOpenTask}
         onOpenTemporaryRun={handleOpenTemporaryRun}
+        standaloneCount={standaloneRuns.length}
         temporaryRuns={temporaryRuns}
         runCaseMap={runCaseMap}
         statusFilter={statusFilter}

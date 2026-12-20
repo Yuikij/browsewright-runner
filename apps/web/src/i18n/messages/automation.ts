@@ -52,8 +52,8 @@ export const automation: I18nModule = {
     "incident.review": "标记已核对",
     "incident.confirm": "确认已核对该计划截至此时间的异常？不会自动补跑，过期的一次性计划将暂停。",
     "home.legacy":
-      "发现旧数据库 autovis.db。这里使用独立的 browsewright.db，旧任务不会自动导入。要恢复原项目，请先备份数据目录并核对计划。",
-    "home.modelUnavailable": "模型设置暂不可用。你仍可运行脚本或连接 Agent。",
+      "发现旧数据库 autovis.db。这里使用独立的 browsewright.db，旧任务不会自动导入。可在终端执行 pnpm migrate:autovis 进行一次性安全迁移（不修改原库）。",
+    "home.modelUnavailable": "能力设置暂不可用。你仍可运行脚本或连接 Agent。",
     "home.count": "共 {count} 项",
     "outbox.scope": "显示范围",
     "outbox.current": "当前项目",
@@ -66,6 +66,8 @@ export const automation: I18nModule = {
     "home.connectIntro":
       "在安装了 Browsewright 命令行的执行机上，将以下配置加入支持 stdio 的 MCP 客户端。无需在这里填写模型密钥。",
     "home.mode": "接入方式",
+    "home.workspace": "完整工作区（推荐）· 当前项目",
+    "home.workspaceHint": "单连接全闭环：可编写/保存脚本与编排、运行与诊断、管理计划与网址、配置视觉能力，并直接调用已发布业务工具。",
     "home.inspect": "只读诊断 · 当前项目",
     "home.operate": "管理计划 · 当前项目",
     "home.invoke": "调用已发布工具 · 所有项目",
@@ -158,8 +160,8 @@ export const automation: I18nModule = {
     "incident.confirm":
       "Mark incidents through this time reviewed? No automatic retry. Expired one-time schedules will pause.",
     "home.legacy":
-      "Found an older autovis.db. This workspace uses browsewright.db and does not import old tasks. Back up the data directory and review schedules before restoring projects.",
-    "home.modelUnavailable": "Model settings are unavailable. You can still run scripts and connect an agent.",
+      "Found an older autovis.db. This workspace uses browsewright.db and does not import old tasks. Run pnpm migrate:autovis for a safe one-time migration without touching the source database.",
+    "home.modelUnavailable": "Capability settings are unavailable. You can still run scripts and connect an agent.",
     "home.count": "Total {count}",
     "outbox.scope": "Show results from",
     "outbox.current": "This project",
@@ -172,6 +174,8 @@ export const automation: I18nModule = {
     "home.connectIntro":
       "Add this configuration to a stdio MCP client on the machine running the Browsewright CLI. No model key is required here.",
     "home.mode": "Access",
+    "home.workspace": "Full workspace (recommended) · This project",
+    "home.workspaceHint": "Single-connection full loop: author scripts and workflows, run and diagnose, manage schedules and URLs, configure Vision, and invoke published tools.",
     "home.inspect": "Read-only diagnostics · This project",
     "home.operate": "Manage schedules · This project",
     "home.invoke": "Published tools · All projects",

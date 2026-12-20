@@ -1,15 +1,14 @@
 import { lazy, Suspense } from "react"
 
-import { appName, mainSections, secondarySections, type WorkspaceSection } from "./constants"
+import { appName, navGroups, type NavGroup, type WorkspaceSection } from "./constants"
 import { lang, setLang, t } from "../i18n/index.js"
 import { FrontendErrorBoundary } from "./FrontendErrorBoundary"
-import { Activity, ChevronDown, Folder, Inbox, Layers, Moon, Sun } from "lucide-react"
+import { Activity, ChevronDown, Database, Folder, Inbox, KeyRound, Layers, Moon, Settings, Sun } from "lucide-react"
 import { AgentSetup } from "./components/AgentSetup"
 import { AutomationsSection } from "./sections/AutomationsSection"
 import { Button } from "./components/ui/button"
 import { PageHeader } from "./components/page-header"
 import type { ReadyWorkspaceController } from "./useWorkspaceController"
-import { DashboardSection } from "./sections/DashboardSection"
 import type { AuthSession } from "../App"
 
 const ProjectsSection = lazy(async () => ({ default: (await import("./sections/ProjectsSection")).ProjectsSection }))
@@ -37,6 +36,15 @@ const sectionCopyFor = (section: string): { title: string; description: string }
   description: t(`shell.sec.${section}.desc`),
 })
 
+const groupIcons: Record<NavGroup["id"], React.ReactNode> = {
+  automations: <Layers size={18} />,
+  runs: <Activity size={18} />,
+  outbox: <Inbox size={18} />,
+  connections: <KeyRound size={18} />,
+  storage: <Database size={18} />,
+  settings: <Settings size={18} />,
+}
+
 type WorkspaceShellProps = {
   authSession: AuthSession
   controller: ReadyWorkspaceController
@@ -63,6 +71,7 @@ export function WorkspaceShell({ authSession, controller, onLogout }: WorkspaceS
     setActiveRecorderSessionId,
   } = controller
   const currentSection = sectionCopyFor(activeSection)
+  const activeGroup = navGroups.find((group) => group.sections.includes(activeSection)) ?? navGroups[0]
 
   const go = (section: WorkspaceSection) => {
     if (section === "runs") {
@@ -73,24 +82,6 @@ export function WorkspaceShell({ authSession, controller, onLogout }: WorkspaceS
     setActiveSection(section)
   }
 
-  const link = (id: WorkspaceSection, icon?: React.ReactNode) => (
-    <button
-      key={id}
-      type="button"
-      aria-current={id === activeSection ? "page" : undefined}
-      className={
-        "flex min-h-10 items-center gap-2.5 rounded-lg px-3 text-left text-sm transition " +
-        (id === activeSection
-          ? "bg-primary/10 font-semibold text-primary"
-          : "text-muted-foreground hover:bg-muted hover:text-foreground")
-      }
-      onClick={() => go(id)}
-    >
-      {icon}
-      {id === "dashboard" ? t("home.stats") : t("nav." + id)}
-    </button>
-  )
-  const icons = { automations: <Layers size={18} />, runs: <Activity size={18} />, outbox: <Inbox size={18} /> }
   return (
     <div className="grid min-h-screen grid-cols-1 content-start bg-background text-foreground lg:grid-cols-[232px_minmax(0,1fr)] lg:content-stretch">
       <aside className="min-w-0 border-b bg-card p-4 lg:border-r lg:border-b-0 lg:py-7">
@@ -110,20 +101,28 @@ export function WorkspaceShell({ authSession, controller, onLogout }: WorkspaceS
             <ChevronDown size={14} className="ml-auto shrink-0" />
           </button>
         </div>
-        <nav className="mt-4 flex flex-wrap gap-1 lg:flex-col" aria-label={t("shell.mainNav")}>
-          {mainSections.map((id) => link(id, icons[id]))}
+        <nav className="mt-4 flex flex-wrap gap-1 lg:mt-6 lg:flex-col" aria-label={t("shell.mainNav")}>
+          {navGroups.map((group) => {
+            const isActive = group.id === activeGroup.id
+            return (
+              <button
+                key={group.id}
+                type="button"
+                aria-current={isActive ? "page" : undefined}
+                className={
+                  "flex min-h-10 items-center gap-2.5 rounded-lg px-3 text-left text-sm transition " +
+                  (isActive
+                    ? "bg-primary/10 font-semibold text-primary"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground")
+                }
+                onClick={() => go(group.defaultSection)}
+              >
+                {groupIcons[group.id]}
+                {t(group.labelKey)}
+              </button>
+            )
+          })}
         </nav>
-        <div className="mt-3 flex flex-wrap gap-x-4 border-t pt-2 lg:mt-6 lg:block lg:pt-4">
-          {secondarySections.map(({ label, sections }) => (
-            <details key={label} className="group grow" open={sections.includes(activeSection)}>
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-3 text-sm font-medium hover:bg-muted">
-                {label}
-                <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="flex flex-col gap-1 pl-2">{sections.map((id) => link(id))}</div>
-            </details>
-          ))}
-        </div>
       </aside>
       <div className="flex min-w-0 flex-col">
         <header className="border-b bg-card/70 px-5 py-5 lg:px-9">
@@ -157,6 +156,34 @@ export function WorkspaceShell({ authSession, controller, onLogout }: WorkspaceS
               </div>
             }
           />
+          {activeGroup.tabs ? (
+            <div
+              role="tablist"
+              aria-label={t(activeGroup.labelKey)}
+              className="mt-4 flex flex-wrap gap-1.5 border-t border-border/60 pt-3"
+            >
+              {activeGroup.tabs.map((tab) => {
+                const selected = activeSection === tab.section
+                return (
+                  <button
+                    key={tab.section}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => go(tab.section)}
+                    className={
+                      "rounded-lg px-3 py-1.5 text-sm transition " +
+                      (selected
+                        ? "bg-primary/10 font-semibold text-primary"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground")
+                    }
+                  >
+                    {t(tab.labelKey)}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
         </header>
 
         <main className="flex-1 px-6 py-6 lg:px-10 lg:py-8">
@@ -192,7 +219,6 @@ export function WorkspaceShell({ authSession, controller, onLogout }: WorkspaceS
             <FrontendErrorBoundary section={activeSection} onGoDashboard={() => setActiveSection("automations")}>
               <Suspense fallback={<SectionLoadingState title={currentSection.title} />}>
                 {activeSection === "automations" ? <AutomationsSection controller={controller} /> : null}
-                {activeSection === "dashboard" ? <DashboardSection controller={controller} /> : null}
                 {activeSection === "projects" ? <ProjectsSection controller={controller} /> : null}
                 {activeSection === "cases" ? <CasesSection controller={controller} /> : null}
                 {activeSection === "tasks" ? <TasksSection controller={controller} /> : null}

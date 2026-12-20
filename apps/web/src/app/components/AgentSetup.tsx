@@ -6,17 +6,23 @@ import { Button } from "./ui/button"
 
 export function AgentSetup({ projectId }: { projectId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [mode, setMode] = useState(projectId ? "inspect" : "invoke")
+  const [mode, setMode] = useState(projectId ? "workspace" : "invoke")
   const [copy, setCopy] = useState<"idle" | "done" | "manual">("idle")
   const [opened, setOpened] = useState(false)
   const port = window.location.port
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)
+  const args =
+    mode === "invoke"
+      ? ["mcp"]
+      : mode === "workspace"
+        ? ["mcp", "--project", projectId]
+        : ["mcp", "--" + mode, projectId]
   const config = JSON.stringify(
     {
       mcpServers: {
         browsewright: {
           command: "browsewright-runner",
-          args: mode === "invoke" ? ["mcp"] : ["mcp", "--" + mode, projectId],
+          args,
           ...(local && port && port !== "8787" && !import.meta.env.DEV
             ? { env: { BROWSEWRIGHT_BASE_URL: "http://127.0.0.1:" + port } }
             : {}),
@@ -63,7 +69,7 @@ export function AgentSetup({ projectId }: { projectId?: string }) {
                 setCopy("idle")
               }}
             >
-              {["inspect", "operate", "propose", "published", "invoke"].map((id) => (
+              {["workspace", "inspect", "operate", "propose", "published", "invoke"].map((id) => (
                 <option key={id} value={id}>
                   {t("home." + id)}
                 </option>

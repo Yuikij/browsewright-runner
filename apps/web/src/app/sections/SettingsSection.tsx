@@ -12,7 +12,7 @@ const copy = () =>
   lang === "en"
     ? {
         title: "Vision Capability (Optional)",
-        desc: "Configure an optional local OCR or OpenAI-compatible vision model (e.g. Ollama) for scripts calling ai.readText / ai.analyzeImage. Zero cost when disabled.",
+        desc: "Configure an optional local OCR or OpenAI-compatible vision model (e.g. Ollama) for scripts calling bw.vision.ocr / bw.vision.analyze. Zero cost when disabled.",
         provider: "Provider",
         disabled: "Disabled (no remote calls)",
         tesseract: "Local Tesseract OCR",
@@ -34,7 +34,7 @@ const copy = () =>
       }
     : {
         title: "视觉识别能力（可选插件槽）",
-        desc: "为脚本里的 ai.readText / ai.analyzeImage 配置本机 Tesseract OCR 或兼容 OpenAI 协议的视觉模型（如本机 Ollama）。默认关闭，不产生任何远程调用。",
+        desc: "为脚本里的 bw.vision.ocr / bw.vision.analyze（兼容 ai.readText / ai.analyzeImage）配置本机 Tesseract OCR 或兼容 OpenAI 协议的视觉模型（如本机 Ollama）。默认关闭，不产生任何远程调用。",
         provider: "提供方",
         disabled: "关闭（零远程调用）",
         tesseract: "本机 Tesseract OCR",
