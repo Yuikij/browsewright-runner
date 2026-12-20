@@ -16,21 +16,18 @@ interface TaskControlBarProps {
 }
 
 const PAUSABLE: Record<TaskKind, ReadonlyArray<string>> = {
-  "agent": ["running"],
   "run": ["running", "awaiting_human"],
   "task-run": ["running"],
   "recorder": ["running", "starting"],
 }
 
 const RESUMABLE: Record<TaskKind, ReadonlyArray<string>> = {
-  "agent": ["paused"],
   "run": ["paused"],
   "task-run": ["paused"],
   "recorder": ["paused"],
 }
 
 const CANCELLABLE: Record<TaskKind, ReadonlyArray<string>> = {
-  "agent": ["running", "paused"],
   "run": ["running", "paused", "awaiting_human", "queued"],
   "task-run": ["running", "paused", "queued"],
   "recorder": ["running", "paused", "starting"],

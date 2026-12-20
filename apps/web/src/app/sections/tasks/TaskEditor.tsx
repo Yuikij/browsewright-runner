@@ -167,7 +167,22 @@ export function TaskEditor({
                       </span>
                     </div>
 
-                    <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-semibold text-muted-foreground">执行条件</span>
+                      <select
+                        className={`${inputClassName} !h-9 text-xs bg-secondary/15 border-border/70`}
+                        value={item.when ?? "on_success"}
+                        onChange={(event) => updateItem(index, { when: event.target.value === "always" ? "always" : undefined })}
+                      >
+                        <option value="on_success">前置成功时执行（默认）</option>
+                        <option value="always">始终执行（清理 / Teardown）</option>
+                      </select>
+                      <span className="text-[10px] text-muted-foreground">
+                        标为“始终执行”的步骤，即使前面步骤失败中止主链也会执行。
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
                       <span className="text-[11px] font-semibold text-muted-foreground">{t("tasks.sessionLabel")}</span>
                       <select
                         className={`${inputClassName} !h-9 text-xs bg-secondary/15 border-border/70`}

@@ -3,7 +3,7 @@ import type { I18nModule } from "../index.js"
 export const core: I18nModule = {
   zh: {
     "nav.dashboard": "仪表盘",
-    "nav.llmConnections": "内置模型（可选）",
+    "nav.settings": "设置",
     "nav.projects": "项目",
     "nav.cases": "测试用例",
     "nav.tasks": "任务与计划",
@@ -37,8 +37,8 @@ export const core: I18nModule = {
     "shell.sec.runs.desc": "查看任务执行历史、实时浏览器回放与执行产物。",
     "shell.sec.outbox.title": "结果",
     "shell.sec.outbox.desc": "聚合各任务产出，按分类快速查看双语报告、签到、账单等结果。",
-    "shell.sec.llmConnections.title": "大模型中心",
-    "shell.sec.llmConnections.desc": "管理 AI 模型配置、API Keys 与 Copilot 授权状态。",
+    "shell.sec.settings.title": "设置",
+    "shell.sec.settings.desc": "管理视觉识别等可选扩展能力（默认关闭，不调用远程模型）。",
 
     "shell.loadingSection": "正在加载 {title}…",
     "shell.newTask": "新建任务",
@@ -194,7 +194,7 @@ export const core: I18nModule = {
   },
   en: {
     "nav.dashboard": "Dashboard",
-    "nav.llmConnections": "Models (optional)",
+    "nav.settings": "Settings",
     "nav.projects": "Projects",
     "nav.cases": "Test Cases",
     "nav.tasks": "Tasks & schedules",
@@ -228,8 +228,8 @@ export const core: I18nModule = {
     "shell.sec.runs.desc": "Review run history, live browser replay, and execution artifacts.",
     "shell.sec.outbox.title": "Results",
     "shell.sec.outbox.desc": "Aggregated task outputs — browse bilingual reports, check-ins, bills, and more by category.",
-    "shell.sec.llmConnections.title": "LLM Hub",
-    "shell.sec.llmConnections.desc": "Manage AI model configurations, API keys, and Copilot authorization.",
+    "shell.sec.settings.title": "Settings",
+    "shell.sec.settings.desc": "Configure optional capabilities such as local OCR or OpenAI-compatible vision providers.",
 
     "shell.loadingSection": "Loading {title}…",
     "shell.newTask": "New Task",

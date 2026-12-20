@@ -5,68 +5,44 @@ import { join } from "node:path"
 import { randomBytes } from "node:crypto"
 import { DatabaseSync } from "node:sqlite"
 
-import { authEnabled, hashPassword, sessionExpiresAt, verifyPassword, type AuthUser } from "./auth.js"
-import type { CopilotSecretState } from "./copilot.js"
-import { createExample } from "./db/example.js"
-import { bootstrapDatabase } from "./db/bootstrap.js"
 import {
-  clearAgentSession,
-  clearRecorderSession,
   clearRuns,
   deleteRunById,
-  deleteGitAuthProfile,
   deleteModule,
   deleteProject,
   deleteScript,
+  deleteSetting,
   deleteTestCase,
   deleteTask,
-  getAgentSession,
-  getGitAuthProfile,
-  getLlmState,
-  getLlmConfigState,
   getProject,
-  getProjectWorkspace,
-  getRecorderSession,
   getRun,
   getScript,
+  getSetting,
   getTaskRun,
   getTestCase,
   getTask,
   insertScript,
-  listActiveAgentSessionsForProject,
-  listActiveRecorderSessionsForProject,
   listActiveRunsForProject,
   listActiveTaskRunsForProject,
-  listAgentSessions,
-  listAllAgentSessions,
-  listAllRecorderSessions,
   listAllRuns,
   listAllTaskRuns,
   listDependentTestCasesForCase,
-  listGitAuthProfiles,
   listModules,
   listProjects,
-  listRecorderSessions,
   listRuns,
   listScriptsForTestCase,
   listTaskRuns,
   listTaskRunsForTask,
   listTestCases,
   listTasks,
-  replaceAgentSteps,
+  setSetting,
   updateTestCaseContract,
   setTestCaseApiEnabled,
   setTestCaseApiIntended,
-  saveLlmState,
-  saveLlmConfigState,
   updateTestCaseVerification,
   updateTaskLastRun,
-  upsertAgentSession,
-  upsertGitAuthProfile,
   upsertModule,
   upsertProject,
-  upsertProjectWorkspace,
-  upsertRecorderSession,
   upsertRun,
   upsertTaskRun,
   upsertTestCase,
@@ -90,30 +66,9 @@ import {
   findUserBySessionToken,
   findUserByUsername,
   upsertUser,
-  getLlmConfigStateForOwner,
-  saveLlmConfigStateForOwner,
-  upsertValidationTask,
-  getValidationTask as getValidationTaskRepo,
-  listActiveValidationTasks,
-  deleteValidationTask,
-  insertTaskControlCommand,
-  listTaskControlCommands,
-  listTaskLeases,
-  listExpiredActiveTaskLeases,
-  listPendingTaskControlCommands,
-  listRequestedTaskControlCommandsForTask,
-  orphanPendingTaskControlCommands,
-  resolveTaskControlCommand,
-  getTaskLease,
-  acquireTaskLease,
-  renewTaskLease,
-  finalizeTaskLease,
-  markTaskLeaseRecovering,
 } from "./db/repositories.js"
-import type { PersistedLlmState, PersistedTaskControlCommand, PersistedTaskLease, TaskControlCommandStatus, TaskLeaseStatus, TaskRecoveryPolicy } from "./db/shared.js"
 import { runMigrations } from "./db/migrations.js"
 import type {
-  AgentSession,
   AuthProfile,
   AuthProfileState,
   DataColumnType,
@@ -122,28 +77,24 @@ import type {
   DataTableRowPage,
   DataTableScriptApi,
   ExecutionRun,
-  GitAuthProfile,
-  LlmSessionConfig,
   Module,
   Project,
-  ProjectWorkspace,
-  RecorderSession,
   ScheduleTrigger,
   ScriptArtifact,
   TargetUrl,
   Task,
   TaskRun,
   TestCase,
-  UpsertGitAuthProfileRequest,
   UpsertModuleRequest,
   UpsertProjectRequest,
-  UpsertProjectWorkspaceRequest,
   UpsertScheduleTriggerRequest,
   UpsertTestCaseRequest,
   UpsertTaskRequest,
-  UpsertAuthProfileRequest,
-  ValidationTask,
 } from "@browsewright/shared"
+
+import { authEnabled, hashPassword, sessionExpiresAt, verifyPassword, type AuthUser } from "./auth.js"
+import { createExample } from "./db/example.js"
+import { bootstrapDatabase } from "./db/bootstrap.js"
 
 export class BrowsewrightDatabase {
   private readonly db: DatabaseSync
@@ -169,15 +120,6 @@ export class BrowsewrightDatabase {
     this.authProfilesRepo = new AuthProfileRepository(this.db)
     this.targetUrlsRepo = new TargetUrlRepository(this.db)
     this.dataTablesRepo = new DataTableRepository(this.db)
-
-    // Clean up dangling validation tasks that were running before restart
-    const activeTasks = listActiveValidationTasks(this.db)
-    for (const task of activeTasks) {
-      task.status = "error"
-      task.error = "Validation task aborted due to server restart."
-      upsertValidationTask(this.db, task)
-    }
-
   }
 
   private ensureConfiguredUsers() {
@@ -222,8 +164,16 @@ export class BrowsewrightDatabase {
     return getProject(this.db, projectId)
   }
 
-  getProjectWorkspace(projectId: string): ProjectWorkspace | undefined {
-    return getProjectWorkspace(this.db, projectId)
+  getSetting(key: string): string | null {
+    return getSetting(this.db, key)
+  }
+
+  setSetting(key: string, value: string): void {
+    setSetting(this.db, key, value)
+  }
+
+  deleteSetting(key: string): void {
+    deleteSetting(this.db, key)
   }
 
   listAuthProfiles(projectId: string): AuthProfile[] {
@@ -269,105 +219,6 @@ export class BrowsewrightDatabase {
 
   deleteAuthProfile(id: string) {
     this.authProfilesRepo.delete(id)
-  }
-
-  // -- Validation Tasks --
-
-  upsertValidationTask(task: ValidationTask) {
-    upsertValidationTask(this.db, task)
-  }
-
-  getValidationTask(id: string): ValidationTask | undefined {
-    return getValidationTaskRepo(this.db, id)
-  }
-
-  listActiveValidationTasks(): ValidationTask[] {
-    return listActiveValidationTasks(this.db)
-  }
-
-  deleteValidationTask(id: string) {
-    deleteValidationTask(this.db, id)
-  }
-
-  createTaskControlCommand(command: PersistedTaskControlCommand) {
-    insertTaskControlCommand(this.db, command)
-  }
-
-  resolveTaskControlCommand(id: string, status: Exclude<TaskControlCommandStatus, "requested">, note?: string) {
-    resolveTaskControlCommand(this.db, { id, status, note })
-  }
-
-  listTaskControlCommands(input: {
-    projectId?: string
-    taskKind?: PersistedTaskControlCommand["taskKind"]
-    taskId?: string
-    status?: TaskControlCommandStatus
-    limit?: number
-  }) {
-    return listTaskControlCommands(this.db, input)
-  }
-
-  listRequestedTaskControlCommandsForTask(taskKind: PersistedTaskControlCommand["taskKind"], taskId: string) {
-    return listRequestedTaskControlCommandsForTask(this.db, taskKind, taskId)
-  }
-
-  getTaskLease(taskKind: PersistedTaskLease["taskKind"], taskId: string) {
-    return getTaskLease(this.db, taskKind, taskId)
-  }
-
-  listTaskLeases(status?: TaskLeaseStatus) {
-    return listTaskLeases(this.db, status)
-  }
-
-  listExpiredActiveTaskLeases(nowAt?: string) {
-    return listExpiredActiveTaskLeases(this.db, nowAt)
-  }
-
-  acquireTaskLease(input: {
-    taskKind: PersistedTaskLease["taskKind"]
-    taskId: string
-    recoveryPolicy: TaskRecoveryPolicy
-    leaseOwner: string
-    leaseDurationMs: number
-    checkpoint?: Record<string, unknown>
-    request?: Record<string, unknown>
-    nowAt?: string
-    lastError?: string
-  }) {
-    return acquireTaskLease(this.db, input)
-  }
-
-  renewTaskLease(input: {
-    taskKind: PersistedTaskLease["taskKind"]
-    taskId: string
-    leaseOwner: string
-    leaseDurationMs: number
-    checkpoint?: Record<string, unknown>
-    nowAt?: string
-  }) {
-    return renewTaskLease(this.db, input)
-  }
-
-  markTaskLeaseRecovering(input: {
-    taskKind: PersistedTaskLease["taskKind"]
-    taskId: string
-    leaseOwner: string
-    leaseDurationMs: number
-    nowAt?: string
-  }) {
-    return markTaskLeaseRecovering(this.db, input)
-  }
-
-  finalizeTaskLease(input: {
-    taskKind: PersistedTaskLease["taskKind"]
-    taskId: string
-    leaseOwner?: string
-    status: Exclude<TaskLeaseStatus, "active">
-    checkpoint?: Record<string, unknown>
-    nowAt?: string
-    lastError?: string
-  }) {
-    return finalizeTaskLease(this.db, input)
   }
 
   // -- TargetUrl --
@@ -471,14 +322,6 @@ export class BrowsewrightDatabase {
     return { id: primary?.id, url: fallback }
   }
 
-  listGitAuthProfiles(): GitAuthProfile[] {
-    return listGitAuthProfiles(this.db)
-  }
-
-  getGitAuthProfile(profileId: string): GitAuthProfile | undefined {
-    return getGitAuthProfile(this.db, profileId)
-  }
-
   listDependentTestCasesForCase(testCaseId: string): TestCase[] {
     return listDependentTestCasesForCase(this.db, testCaseId)
   }
@@ -545,26 +388,6 @@ export class BrowsewrightDatabase {
     return getRun(this.db, runId)
   }
 
-  listRecorderSessions(projectId: string): RecorderSession[] {
-    return listRecorderSessions(this.db, projectId)
-  }
-
-  getRecorderSession(sessionId: string): RecorderSession | undefined {
-    return getRecorderSession(this.db, sessionId)
-  }
-
-  listAgentSessions(projectId: string): AgentSession[] {
-    return listAgentSessions(this.db, projectId)
-  }
-
-  listAllAgentSessions(): AgentSession[] {
-    return listAllAgentSessions(this.db)
-  }
-
-  listActiveAgentSessionsForProject(projectId: string): AgentSession[] {
-    return listActiveAgentSessionsForProject(this.db, projectId)
-  }
-
   listAllRuns(): ExecutionRun[] {
     return listAllRuns(this.db)
   }
@@ -579,42 +402,6 @@ export class BrowsewrightDatabase {
 
   listActiveTaskRunsForProject(projectId: string): TaskRun[] {
     return listActiveTaskRunsForProject(this.db, projectId)
-  }
-
-  listAllRecorderSessions(): RecorderSession[] {
-    return listAllRecorderSessions(this.db)
-  }
-
-  listActiveRecorderSessionsForProject(projectId: string): RecorderSession[] {
-    return listActiveRecorderSessionsForProject(this.db, projectId)
-  }
-
-  getAgentSession(sessionId: string): AgentSession | undefined {
-    return getAgentSession(this.db, sessionId)
-  }
-
-  getLlmState(): { session: LlmSessionConfig; secrets: CopilotSecretState } {
-    return getLlmState(this.db)
-  }
-
-  getLlmConfigState(): PersistedLlmState {
-    return getLlmConfigState(this.db)
-  }
-
-  getLlmConfigStateForOwner(ownerKey: string): PersistedLlmState {
-    return getLlmConfigStateForOwner(this.db, ownerKey)
-  }
-
-  saveLlmState(session: LlmSessionConfig, secrets: CopilotSecretState) {
-    saveLlmState(this.db, session, secrets)
-  }
-
-  saveLlmConfigState(state: PersistedLlmState) {
-    saveLlmConfigState(this.db, state)
-  }
-
-  saveLlmConfigStateForOwner(ownerKey: string, state: PersistedLlmState) {
-    saveLlmConfigStateForOwner(this.db, state, ownerKey)
   }
 
   resolveUserBySessionToken(token: string | undefined): AuthUser | null {
@@ -652,18 +439,6 @@ export class BrowsewrightDatabase {
     deleteScript(this.db, scriptId)
   }
 
-  upsertAgentSession(session: AgentSession) {
-    upsertAgentSession(this.db, session)
-  }
-
-  replaceAgentSteps(sessionId: string, steps: AgentSession["steps"]) {
-    replaceAgentSteps(this.db, sessionId, steps)
-  }
-
-  clearAgentSession(sessionId: string) {
-    clearAgentSession(this.db, sessionId)
-  }
-
   updateTestCaseVerification(input: { testCaseId: string; runId?: string; status?: TestCase["lastVerifiedStatus"]; verifiedAt?: string }) {
     updateTestCaseVerification(this.db, input)
   }
@@ -682,18 +457,6 @@ export class BrowsewrightDatabase {
 
   upsertProject(input: UpsertProjectRequest & { id: string }) {
     return upsertProject(this.db, input)
-  }
-
-  upsertProjectWorkspace(projectId: string, managedRoot: string, input: UpsertProjectWorkspaceRequest, overrides?: Partial<Pick<ProjectWorkspace, "status" | "lastSyncedAt" | "lastError" | "lastCommitSha">>) {
-    return upsertProjectWorkspace(this.db, projectId, managedRoot, input, overrides)
-  }
-
-  upsertGitAuthProfile(input: UpsertGitAuthProfileRequest & { id: string }) {
-    return upsertGitAuthProfile(this.db, input)
-  }
-
-  deleteGitAuthProfile(profileId: string) {
-    deleteGitAuthProfile(this.db, profileId)
   }
 
   deleteProject(projectId: string) {
@@ -722,14 +485,6 @@ export class BrowsewrightDatabase {
 
   upsertTaskRun(taskRun: TaskRun) {
     upsertTaskRun(this.db, taskRun)
-  }
-
-  upsertRecorderSession(session: RecorderSession) {
-    upsertRecorderSession(this.db, session)
-  }
-
-  clearRecorderSession(sessionId: string) {
-    clearRecorderSession(this.db, sessionId)
   }
 
   listModules(projectId: string): Module[] {

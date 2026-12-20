@@ -85,11 +85,11 @@ export function operations(
     switch (name) {
       case "bw_status": {
         schema.bw_status.parse(args)
-        const { ready, localOcrConfigured, schedulerStartedAt, schemaVersion } = (await api("/ready")) as Record<
+        const { ready, localOcrConfigured, visionProvider, schedulerStartedAt, schemaVersion } = (await api("/ready")) as Record<
           string,
           unknown
         >
-        return { projectId, ready, localOcrConfigured, schedulerStartedAt, schemaVersion, scheduleAccess: writable }
+        return { projectId, ready, localOcrConfigured, visionProvider, schedulerStartedAt, schemaVersion, scheduleAccess: writable }
       }
       case "bw_list": {
         const { attentionOnly, offset = 0, limit = 25 } = schema.bw_list.parse(args)

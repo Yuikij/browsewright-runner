@@ -1,4 +1,4 @@
-import type { ExecutionRun, ExecutionStep, PersistedTaskControlCommand, Task, TaskKind, TaskRun, TestCase } from "@browsewright/shared"
+import type { ExecutionRun, ExecutionStep, Task, TaskKind, TaskRun, TestCase } from "@browsewright/shared"
 
 import { BrowserFrame } from "../../components/browser-frame"
 import { EmptyState } from "../../components/empty-state"
@@ -22,12 +22,9 @@ type RunDetailProps = {
   activeTaskRun: TaskRun | null
   awaitingHumanRun: ExecutionRun | null
   busy: boolean
-  controlCommands: PersistedTaskControlCommand[]
-  controlCommandsError: string | null
-  controlCommandsLoading: boolean
   currentCase: TestCase | null
   currentTaskRuns: ExecutionRun[]
-  detailTab: "steps" | "logs" | "meta" | "control"
+  detailTab: "steps" | "logs" | "meta"
   executionActiveRun: ExecutionRun | null
   executionReplayVideo?: string
   groupedSteps: RunStepGroup[]
@@ -39,7 +36,7 @@ type RunDetailProps = {
   onOpenWorkbenchRepair: (runId: string) => void
   onDeleteRun: (runId: string) => void
   onDeleteRunArtifacts: (runId: string) => void
-  onSelectDetailTab: (tab: "steps" | "logs" | "meta" | "control") => void
+  onSelectDetailTab: (tab: "steps" | "logs" | "meta") => void
   onSelectRun: (run: ExecutionRun) => void
   onSetLightboxUrl: (url: string | null) => void
   onSubmitHumanInput: () => Promise<void>
@@ -52,9 +49,6 @@ export function RunDetail({
   activeTaskRun,
   awaitingHumanRun,
   busy,
-  controlCommands,
-  controlCommandsError,
-  controlCommandsLoading,
   currentCase,
   currentTaskRuns,
   detailTab,
@@ -205,7 +199,6 @@ export function RunDetail({
               <button className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${detailTab === "steps" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => onSelectDetailTab("steps")} type="button">{t("runs.tabSteps")}</button>
               <button className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${detailTab === "logs" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => onSelectDetailTab("logs")} type="button">{t("runs.tabLogs")}</button>
               <button className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${detailTab === "meta" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => onSelectDetailTab("meta")} type="button">{t("runs.tabArtifacts")}</button>
-              <button className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${detailTab === "control" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => onSelectDetailTab("control")} type="button">{t("runs.tabControl")}</button>
             </div>
           </div>
 
@@ -427,48 +420,6 @@ export function RunDetail({
                   onDeleteArtifacts={onDeleteRunArtifacts}
                   busy={busy}
                 />
-              ) : null}
-
-              {detailTab === "control" ? (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-border/40">
-                    <span className="text-[10px] font-bold text-foreground tracking-wider uppercase">{t("runs.controlCommandHistory")}</span>
-                    {activeControlTarget ? <Badge tone="default">{activeControlTarget.kind} · {activeControlTarget.id.slice(0, 8)}</Badge> : null}
-                  </div>
-
-                  {!activeControlTarget ? (
-                    <EmptyState description={t("runs.noControlTargetDescription")} title={t("runs.noControlTargetTitle")} />
-                  ) : controlCommandsLoading ? (
-                    <div className="rounded-xl border border-border/60 bg-card/50 px-4 py-5 text-sm text-muted-foreground">{t("runs.loadingCommandHistory")}</div>
-                  ) : controlCommandsError ? (
-                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-5 text-sm text-destructive">{controlCommandsError}</div>
-                  ) : controlCommands.length === 0 ? (
-                    <EmptyState description={t("runs.noControlCommandsDescription")} title={t("runs.noControlCommandsTitle")} />
-                  ) : (
-                    <div className="space-y-3">
-                      {controlCommands.map((command) => {
-                        const statusTone = command.status === "applied" ? "success" : command.status === "rejected" ? "danger" : command.status === "orphaned" ? "warning" : "default"
-
-                        return (
-                          <div key={command.id} className="rounded-xl border border-border/70 bg-card/70 px-4 py-3 shadow-sm">
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-mono text-xs text-foreground">#{command.id.slice(0, 8)}</span>
-                                <Badge tone={statusTone}>{command.action}</Badge>
-                                <Badge tone={statusTone}>{command.status}</Badge>
-                              </div>
-                              <div className="text-[11px] text-muted-foreground font-mono text-right">
-                                <div>{formatDateTime(command.requestedAt)}</div>
-                                <div>{command.resolvedAt ? t("runs.resolvedAt", { time: formatDateTime(command.resolvedAt) }) : t("runs.pendingResolution")}</div>
-                              </div>
-                            </div>
-                            {command.note ? <p className="mt-2 text-xs text-muted-foreground leading-relaxed">{command.note}</p> : null}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
               ) : null}
             </div>
           </div>

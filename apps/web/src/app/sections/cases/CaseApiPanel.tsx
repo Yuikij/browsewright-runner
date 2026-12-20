@@ -162,7 +162,6 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [toggling, setToggling] = useState(false)
-  const [generating, setGenerating] = useState(false)
 
   const [params, setParams] = useState<ContractField[]>([])
   const [response, setResponse] = useState<ContractField[]>([])
@@ -225,22 +224,6 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
       setError(err instanceof Error ? err.message : t("cases.saveContractFailed"))
     } finally {
       setSaving(false)
-    }
-  }
-
-  const generateContract = async () => {
-    setGenerating(true)
-    setError(null)
-    try {
-      const { data } = await request<CaseContract>(apiRoutes.testCases.contractGenerate(testCaseId), { method: "POST" })
-      // 只填进可编辑表单，不自动落库——遵循「AI 生成 → 人 review → 保存并冻结」。
-      setParams(data.params ?? [])
-      setResponse(data.response ?? [])
-      if (data.maxConcurrency) setMaxConcurrency(data.maxConcurrency)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("cases.generateContractFailed"))
-    } finally {
-      setGenerating(false)
     }
   }
 
@@ -397,10 +380,6 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
               {t("cases.contractHint")}
             </p>
           </div>
-          <Button size="sm" variant="primary" disabled={generating || !hasScript} onClick={generateContract}>
-            <span className="material-symbols-outlined text-sm">auto_awesome</span>
-            {generating ? t("cases.generatingContract") : t("cases.generateContract")}
-          </Button>
         </div>
         {!hasScript && (
           <p className="text-[11px] text-amber-600 dark:text-amber-400">{t("cases.needScriptForContract")}</p>

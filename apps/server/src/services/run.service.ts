@@ -2,7 +2,7 @@ import type { Release } from "../db/delivery.js"
 import { BrowsewrightDatabase } from "../db.js"
 import { appOrigin, artifactsDir, createId, now, resolvePersistentProfileDir } from "./common.js"
 import { type SuiteService } from "./suite.service.js"
-import { type LlmConfigService } from "./llm-config.service.js"
+import { type VisionService } from "./vision.service.js"
 import {
   createExecutionStep,
   createExecutionTemplate,
@@ -22,7 +22,6 @@ import {
   type TestCase,
   validateAgainstFields,
 } from "@browsewright/shared"
-import { analyzeImageWithLlm, generateTextWithLlm } from "../llm.js"
 import { knowledgeService } from "../knowledge.js"
 import { log } from "../log.js"
 import { TaskControlRegistry, type TaskController } from "./task-control.js"
@@ -47,7 +46,6 @@ export interface RunChainState {
 
 type StartRunOptions = StartRunRequest & {
   scriptTimeoutMs?: number
-  llmOwnerKey?: string
   skipPreconditions?: boolean
   /**
    * deadline 模式目标时刻（ISO）。透传到目标脚本，使其在正文执行前自动 `schedule.waitUntil(at)`，
@@ -79,7 +77,7 @@ export class RunService {
   constructor(
     private readonly db: BrowsewrightDatabase,
     private readonly suiteService: SuiteService,
-    private readonly llmService: LlmConfigService,
+    private readonly visionService: VisionService,
     private readonly tasks: TaskControlRegistry,
     private readonly runStateService: RunStateService,
   ) {}
@@ -148,39 +146,6 @@ export class RunService {
     return resolved
   }
 
-  public async analyzeImageWithCurrentLlm(input: { dataUrl: string; mimeType: string; prompt: string }, llmOwnerKey = "shared") {
-    const { state, current } = this.llmService.getActiveVisionLlmConfigBundle(undefined, llmOwnerKey)
-    if (current.session.connectionStatus !== "connected" && !current.secrets.apiKey) {
-      throw new Error("当前未启用已连接的 AI 配置，无法执行图片分析。")
-    }
-    const result = await analyzeImageWithLlm({
-      ...input,
-      session: current.session,
-      secrets: current.secrets,
-    })
-    current.session.lastSyncedAt = now()
-    current.session.lastError = undefined
-    this.llmService.saveLlmConfigState(state, llmOwnerKey)
-    return result.text.trim()
-  }
-
-  public async generateTextWithCurrentLlm(input: { prompt: string; systemPrompt?: string }, llmOwnerKey = "shared") {
-    const { state, current } = this.llmService.getActiveLlmConfigBundle(undefined, llmOwnerKey)
-    if (current.session.connectionStatus !== "connected" && !current.secrets.apiKey) {
-      throw new Error("当前未启用已连接的 AI 配置，无法执行文本生成。")
-    }
-    const text = await generateTextWithLlm({
-      prompt: input.prompt,
-      systemPrompt: input.systemPrompt,
-      session: current.session,
-      secrets: current.secrets,
-    })
-    current.session.lastSyncedAt = now()
-    current.session.lastError = undefined
-    this.llmService.saveLlmConfigState(state, llmOwnerKey)
-    return text.trim()
-  }
-
   public buildRepairPrompt(testCase: TestCase, run: ExecutionRun, originalPrompt: string) {
     const failedStep = run.steps.find((step) => step.status === "failed")
     const failureLogs = run.logs.slice(-8).join("\n")
@@ -213,31 +178,13 @@ export class RunService {
 
   private createManagedRunController(
     run: ExecutionRun,
-    request: StartRunOptions,
+    _request: StartRunOptions,
   ) {
-    // chain 里可能含整份 storage state，体积大且为内存态语义，不进 lease 持久化。
-    const { chain: _chain, ...leaseRequest } = request
     return this.tasks.create({
       kind: "run",
       id: run.id,
       projectId: run.projectId,
       testCaseId: run.testCaseId,
-      recoveryPolicy: "restart",
-      request: {
-        ...leaseRequest,
-        scriptTimeoutMs: request.scriptTimeoutMs,
-        llmOwnerKey: request.llmOwnerKey,
-        deadlineWaitUntil: request.deadlineWaitUntil,
-      },
-      buildCheckpoint: () => ({
-        status: run.status,
-        orchestrationPhase: run.orchestrationPhase ?? null,
-        currentPreconditionCaseId: run.currentPreconditionCaseId ?? null,
-        completedPreconditionCaseIds: run.completedPreconditionCaseIds ?? [],
-        pendingHumanHandoffId: run.pendingHumanHandoff?.id ?? null,
-        stepCount: run.steps.length,
-        artifactCount: run.artifacts.length,
-      }),
       applyAction: (action) => {
         switch (action) {
           case "pause":
@@ -249,9 +196,6 @@ export class RunService {
           default:
             return false
         }
-      },
-      onLeaseLost: (reason) => {
-        this.markRunInterrupted(run.id, reason)
       },
     })
   }
@@ -280,86 +224,7 @@ export class RunService {
       scriptTimeoutMs: request.scriptTimeoutMs ?? null,
       chained: Boolean(request.chain?.initialStorageStateJson),
     })
-    void this.executeRunWithPreconditions(run, project, testCase, script, preconditionPlan, taskController, request.scriptTimeoutMs, request.llmOwnerKey, request.chain, request.stealthOverride, request.apiParams, request.deadlineWaitUntil)
-  }
-
-  public async recoverRun(runId: string) {
-    if (this.tasks.has(runId)) {
-      return this.db.getRun(runId)
-    }
-
-    const existing = this.db.getRun(runId)
-    if (!existing) {
-      throw new Error(`Run ${runId} not found`)
-    }
-    if (existing.status === "passed" || existing.status === "failed" || existing.status === "cancelled" || existing.status === "interrupted") {
-      return existing
-    }
-
-    if(this.db.delivery.managed(existing.id)){
-      this.markRunInterrupted(existing.id,"执行中断，网页操作结果未知，请核对后再运行。")
-      this.db.finalizeTaskLease({taskKind:"run",taskId:existing.id,status:"terminated",lastError:"Review required before retry"})
-      return this.db.getRun(existing.id)
-    }
-    const missing = this.describeMissingRunDependencies({
-      projectId: existing.projectId,
-      testCaseId: existing.testCaseId,
-      scriptId: existing.scriptId,
-    })
-    if (missing) {
-      throw new Error(`无法恢复执行 ${runId}：${missing}`)
-    }
-    const project = this.db.getProject(existing.projectId)!
-    const testCase = this.db.getTestCase(existing.testCaseId)!
-    const script = this.db.getScript(existing.scriptId)!
-
-    const target = this.resolveTargetUrlOrThrow(existing.projectId, existing.targetUrlId)
-    const preconditionPlan = this.suiteService.buildPreconditionPlan(testCase)
-    const run = createExecutionTemplate({
-      runId: existing.id,
-      project,
-      testCase,
-      script,
-      testBaseUrl: target.url,
-    })
-    run.targetUrlId = target.id
-    run.taskRunId = existing.taskRunId
-    run.batchOrder = existing.batchOrder
-    run.kind = existing.kind
-    run.liveViewport = {
-      mode: "ws-jpeg-stream",
-      url: `${appOrigin.replace(/^http/, "ws")}/api/runs/${run.id}/live`,
-      status: "connecting",
-      mimeType: "image/jpeg",
-    }
-    run.orchestrationPhase = preconditionPlan.nodes.length > 0 ? "preconditions" : "target"
-    run.completedPreconditionCaseIds = []
-    run.runtimeOutputs = []
-    run.preconditionSummary = preconditionPlan.nodes.map((entry) => `前置用例 ${entry.testCase.caseCode}`)
-    run.logs.push(`[${new Date().toLocaleTimeString()}] 检测到过期 lease，已自动重启执行。`)
-
-    const leaseRequest = this.db.getTaskLease("run", runId)?.request ?? {}
-    const request = {
-      projectId: run.projectId,
-      testCaseId: run.testCaseId,
-      scriptId: run.scriptId,
-      targetUrlId: run.targetUrlId,
-      kind: run.kind,
-      taskRunId: run.taskRunId,
-      batchOrder: run.batchOrder,
-      scriptTimeoutMs: typeof leaseRequest.scriptTimeoutMs === "number" ? leaseRequest.scriptTimeoutMs : undefined,
-      llmOwnerKey: typeof leaseRequest.llmOwnerKey === "string" ? leaseRequest.llmOwnerKey : undefined,
-      stealthOverride: typeof leaseRequest.stealthOverride === "boolean" ? leaseRequest.stealthOverride : undefined,
-      deadlineWaitUntil: typeof leaseRequest.deadlineWaitUntil === "string" ? leaseRequest.deadlineWaitUntil : undefined,
-    } satisfies StartRunRequest & { scriptTimeoutMs?: number; llmOwnerKey?: string; stealthOverride?: boolean; deadlineWaitUntil?: string }
-
-    this.runStateService.saveRunSnapshot(run)
-    this.runStateService.notifyRun(run)
-    this.launchRunExecution(run, project, testCase, script, preconditionPlan, request)
-    if (existing.status === "paused") {
-      this.pauseRun(run.id)
-    }
-    return run
+    void this.executeRunWithPreconditions(run, project, testCase, script, preconditionPlan, taskController, request.scriptTimeoutMs, request.chain, request.stealthOverride, request.apiParams, request.deadlineWaitUntil)
   }
 
   public async executeRunWithPreconditions(
@@ -370,7 +235,6 @@ export class RunService {
     preconditionPlan: ReturnType<SuiteService["buildPreconditionPlan"]>,
     taskController?: TaskController,
     scriptTimeoutMs?: number,
-    llmOwnerKey = "shared",
     chain?: RunChainOptions,
     stealthOverride?: boolean,
     apiParams?: Record<string, unknown>,
@@ -544,8 +408,8 @@ export class RunService {
           script: dependency.script,
           onUpdate,
           requestHumanInput: handleHumanInput,
-          analyzeImage: (analysisRequest) => this.analyzeImageWithCurrentLlm(analysisRequest, llmOwnerKey),
-          generateText: (prompt, systemPrompt) => this.generateTextWithCurrentLlm({ prompt, systemPrompt }, llmOwnerKey),
+          analyzeImage: (analysisRequest) => this.visionService.analyzeImage(analysisRequest),
+          tesseractBin: this.visionService.getEffectiveTesseractBin(),
           stepIndex: newStepIndex,
           startedLog: `[前置用例 ${dependency.testCase.caseCode}] 开始执行。`,
           completedLog: `[前置用例 ${dependency.testCase.caseCode}] 执行完成。`,
@@ -575,8 +439,8 @@ export class RunService {
         script: targetScript,
         onUpdate,
         requestHumanInput: handleHumanInput,
-        analyzeImage: (analysisRequest) => this.analyzeImageWithCurrentLlm(analysisRequest, llmOwnerKey),
-        generateText: (prompt, systemPrompt) => this.generateTextWithCurrentLlm({ prompt, systemPrompt }, llmOwnerKey),
+        analyzeImage: (analysisRequest) => this.visionService.analyzeImage(analysisRequest),
+        tesseractBin: this.visionService.getEffectiveTesseractBin(),
         stepIndex: targetStepIndex,
         startedLog: "[目标脚本] 开始执行生成后的 Playwright 脚本。",
         completedLog: "[目标脚本] Playwright 脚本执行完成。",
@@ -760,7 +624,6 @@ export class RunService {
     testCaseId: string
     params?: Record<string, unknown>
     targetUrlId?: string
-    llmOwnerKey?: string
     retry?:{actor:string;key:string}
   }): Promise<InvokeCaseResponse> {
     const original = this.db.getTestCase(input.testCaseId)
@@ -816,7 +679,6 @@ export class RunService {
       kind: "temporary",
       apiParams: paramCheck.value,
       allowConcurrent: true,
-      llmOwnerKey: input.llmOwnerKey,
     },release,invocation)
 
     const finished = await this.runStateService.waitForRunCompletion(run.id)
@@ -842,7 +704,7 @@ export class RunService {
     }
   }
 
-  public async startVerification(request: StartRunRequest & { llmOwnerKey?: string }) {
+  public async startVerification(request: StartRunRequest) {
     const run = await this.startRun({ ...request, kind: "verification" })
     void (async () => {
       const finishedRun = await this.runStateService.waitForRunCompletion(run.id)

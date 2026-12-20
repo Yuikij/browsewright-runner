@@ -1,14 +1,11 @@
-import type { AgentSession } from "./agent.js"
-import type { AuthLoginSandboxSession, AuthProfile, AuthProfileState, ValidationTask } from "./auth-profile.js"
+import type { AuthLoginSandboxSession, AuthProfile, AuthProfileState } from "./auth-profile.js"
 import type { ScriptArtifact, TestCase, TestCaseType } from "./case.js"
 import type { CaseContract } from "./contract.js"
 import type { Identifier } from "./core.js"
-import type { LlmProviderKind, LlmSessionConfig, LlmState } from "./llm.js"
 import type { Module, Project, TargetUrl } from "./project.js"
 import type { RecorderInteractionType, RecorderSession } from "./recorder.js"
 import type { ExecutionRun, ExecutionRunKind, TaskRun } from "./run.js"
 import type {
-  PersistedTaskControlCommand,
   ScheduleTrigger,
   ScheduleTriggerKind,
   Task,
@@ -16,25 +13,6 @@ import type {
   TaskKind,
   TaskModeConfig,
 } from "./task.js"
-import type { GitAuthKind, GitAuthProfile, ProjectWorkspace, WorkspaceSourceKind } from "./workspace.js"
-
-export interface GenerateScriptRequest {
-  projectId: Identifier
-  testCaseId: Identifier
-  prompt: string
-  /** 生成过程中用于试跑/校验的目标 URL（必须是项目下的 TargetUrl id）；省略则使用主域名。 */
-  runTargetUrlId?: Identifier
-  baseScriptId?: Identifier
-}
-
-export interface StartDirectAgentRequest {
-  projectId: Identifier
-  testCaseId: Identifier
-  prompt: string
-  /** 直接执行时使用的目标 URL（必须是项目下 TargetUrl 的 id）。 */
-  runTargetUrlId?: Identifier
-  taskRunId?: Identifier
-}
 
 export interface CreateScriptVersionRequest {
   code: string
@@ -42,82 +20,8 @@ export interface CreateScriptVersionRequest {
   prompt?: string
 }
 
-export interface RewriteChatMessage {
-  role: "user" | "assistant"
-  content: string
-}
-
-/** AI 脚本改写「对话」阶段：仅文本对话，不启动浏览器、不产出脚本。前端持有完整 messages 历史并逐轮回传。 */
-export interface RewriteChatRequest {
-  projectId: Identifier
-  testCaseId: Identifier
-  /** 改写所基于的脚本版本；省略时后端回退到用例最新脚本。 */
-  baseScriptId?: Identifier
-  messages: RewriteChatMessage[]
-}
-
-export interface RewriteChatResponse {
-  reply: string
-}
-
-/** AI 脚本改写「计划」阶段：把对话整理成可执行的改写方案，供用户确认后交给脚本生成流程。 */
-export interface RewritePlanRequest {
-  projectId: Identifier
-  testCaseId: Identifier
-  baseScriptId?: Identifier
-  messages: RewriteChatMessage[]
-}
-
-export interface RewritePlanResponse {
-  plan: string
-}
-
 export interface CreateScriptVersionResponse {
   script: ScriptArtifact
-}
-
-export interface GenerateScriptResponse {
-  script?: ScriptArtifact
-  sessionId: string
-}
-
-export interface CopilotSessionResponse {
-  session: LlmSessionConfig
-}
-
-export interface LlmStateResponse {
-  state: LlmState
-}
-
-export interface UpsertLlmConfigRequest {
-  id?: Identifier
-  name: string
-  provider: Extract<LlmProviderKind, "copilot-proxy" | "openai-compatible" | "anthropic-compatible">
-  model: string
-  baseUrl: string
-  apiKey?: string
-}
-
-export interface ActivateLlmConfigRequest {
-  configId: Identifier
-}
-
-export interface ActivateVisionConfigRequest {
-  configId: Identifier | null
-}
-
-export interface CopilotStartDeviceFlowRequest {
-  model?: string
-  configId?: Identifier
-}
-
-export interface CopilotPollDeviceFlowRequest {
-  model?: string
-  configId?: Identifier
-}
-
-export interface CopilotDisconnectRequest {
-  clearPending?: boolean
 }
 
 export interface StartRunRequest {
@@ -228,58 +132,6 @@ export interface UpsertTargetUrlRequest {
   needsStealth?: boolean
 }
 
-export interface UpsertProjectWorkspaceRequest {
-  sourceKind: WorkspaceSourceKind
-  gitRepoUrl?: string
-  localSourcePath?: string
-  branch?: string
-  ref?: string
-  gitAuthProfileId?: Identifier
-}
-
-export interface ImportLocalWorkspaceRequest {
-  localPath: string
-}
-
-export interface UploadWorkspaceResponse {
-  managedRoot: string
-  totalFiles: number
-}
-
-export interface SyncProjectWorkspaceRequest {
-  branch?: string
-  ref?: string
-}
-
-export interface WorkspaceTreeRequest {
-  path?: string
-}
-
-export interface WorkspaceGlobRequest {
-  pattern: string
-}
-
-export interface WorkspaceSearchRequest {
-  query: string
-  path?: string
-  limit?: number
-}
-
-export interface WorkspaceReadFileRequest {
-  path: string
-  offset?: number
-  limit?: number
-}
-
-export interface UpsertGitAuthProfileRequest {
-  id?: Identifier
-  name: string
-  kind: GitAuthKind
-  hostPattern: string
-  username?: string
-  secret?: string
-}
-
 export interface UpsertModuleRequest {
   id?: Identifier
   projectId: Identifier
@@ -360,20 +212,6 @@ export interface UpsertAuthProfileRequest {
   prerequisiteAuthProfileIds?: Identifier[]
 }
 
-export interface GenerateValidationScriptRequest {
-  projectId: Identifier
-  profileId: Identifier
-  /** 用于生成校验脚本时打开的 URL（鉴权域）。省略则使用项目主域名。 */
-  targetUrlId?: Identifier
-}
-
-export interface CheckLoginStatusRequest {
-  projectId: Identifier
-  profileId: Identifier
-  /** 用 targetUrl 下的 storageState 进行重放校验。 */
-  targetUrlId: Identifier
-}
-
 export interface RefreshAuthProfileStateRequest {
   /** 通过对应登录用例跑一次，将 storageState 写入 (profile, targetUrl) 的状态行。 */
   targetUrlId: Identifier
@@ -405,16 +243,6 @@ export interface ImportAuthProfileStateRequest {
   postLoginUrl?: string
 }
 
-export interface GenerateValidationScriptResponse {
-  taskId: Identifier
-}
-
-export interface CheckLoginStatusResponse {
-  valid: boolean
-  error?: string
-  taskId?: Identifier
-}
-
 export interface DashboardData {
   projects: Project[]
   modules: Module[]
@@ -429,9 +257,6 @@ export interface DashboardData {
   targetUrlsByProject?: Record<Identifier, TargetUrl[]>
   /** 项目 → ScheduleTrigger 列表。 */
   scheduleTriggersByProject?: Record<Identifier, ScheduleTrigger[]>
-  llmSession: LlmSessionConfig
-  llmConfigs?: LlmSessionConfig[]
-  activeLlmConfigId?: Identifier
 }
 
 export interface ActiveTaskSummary {
@@ -447,7 +272,6 @@ export interface ActiveTaskSummary {
 }
 
 export interface ActiveTasksResponse {
-  agents: AgentSession[]
   runs: ExecutionRun[]
   taskRuns: TaskRun[]
   recorderSessions: RecorderSession[]
@@ -470,5 +294,3 @@ export interface ConflictTaskResponse {
 export interface ApiEnvelope<T> {
   data: T
 }
-
-export type { PersistedTaskControlCommand, ProjectWorkspace, GitAuthProfile, ValidationTask }

@@ -7,7 +7,7 @@ export type TaskConflictError = Error & {
   conflictStatus?: string
 }
 
-const taskKinds = new Set<TaskKind>(["agent", "run", "task-run", "recorder"])
+const taskKinds = new Set<TaskKind>(["run", "task-run", "recorder"])
 
 const isTaskKind = (value: unknown): value is TaskKind => typeof value === "string" && taskKinds.has(value as TaskKind)
 

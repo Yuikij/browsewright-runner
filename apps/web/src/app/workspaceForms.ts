@@ -1,15 +1,6 @@
-import type { UpsertProjectRequest, UpsertProjectWorkspaceRequest, UpsertTaskRequest, UpsertTestCaseRequest } from "@browsewright/shared"
+import type { UpsertProjectRequest, UpsertTaskRequest, UpsertTestCaseRequest } from "@browsewright/shared"
 
 export const emptyProjectForm = (): UpsertProjectRequest => ({ name: "", description: "", testBaseUrl: "", version: "" })
-
-export const emptyWorkspaceForm = (): UpsertProjectWorkspaceRequest => ({
-  sourceKind: "git",
-  gitRepoUrl: "",
-  localSourcePath: "",
-  branch: "",
-  ref: "",
-  gitAuthProfileId: "",
-})
 
 export const emptyTaskForm = (): Omit<UpsertTaskRequest, "projectId"> => ({
   name: "",

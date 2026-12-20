@@ -389,6 +389,7 @@ export const executeScriptInSession = async ({
   onUpdate,
   requestHumanInput,
   analyzeImage,
+  tesseractBin,
   generateText,
   stepIndex,
   startedLog,
@@ -475,7 +476,7 @@ export const executeScriptInSession = async ({
       return aiResult
   }
 
-  const readText = createLocalOcr(session.page, signal)
+  const readText = createLocalOcr(session.page, signal, tesseractBin)
   const ai: AiRuntime = {
     readText: async (options) => {
       await waitIfPaused?.()

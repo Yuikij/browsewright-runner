@@ -144,10 +144,6 @@ export interface TaskRun {
   skippedCount: number
   runIds: Identifier[]
   currentRunId?: Identifier
-  /** 当前正在执行的 AI 直接执行 Agent session id（用例无脚本时使用）。 */
-  currentAgentId?: Identifier
-  /** 最近一次 direct-agent 的 session id，用于任务历史回看。 */
-  lastAgentId?: Identifier
   logs: string[]
   startedAt: string
   finishedAt?: string

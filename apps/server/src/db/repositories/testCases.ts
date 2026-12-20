@@ -98,17 +98,13 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
   return getTestCase(db, input.id)
 }
 
-/** 删除用例及其关联数据，返回被删除的 run / agent session id（用于清理产物目录）。 */
+/** 删除用例及其关联数据，返回被删除的 run id（用于清理产物目录）。 */
 export const deleteTestCase = (db: DatabaseSync, testCaseId: string): string[] => {
   if(db.prepare(`SELECT 1 FROM case_releases r, json_each(r.snapshot,'$.dependencies') d WHERE json_extract(d.value,'$.id')=? LIMIT 1`).get(testCaseId))
     throw Object.assign(new Error("This case is a dependency of a release."),{statusCode:409})
   const runIds = (db.prepare("SELECT id FROM runs WHERE test_case_id = ?").all(testCaseId) as Array<{ id: string }>).map((row) => row.id)
-  const agentIds = (db.prepare("SELECT id FROM agent_sessions WHERE test_case_id = ?").all(testCaseId) as Array<{ id: string }>).map((row) => row.id)
   db.exec("BEGIN")
   try {
-    db.prepare("DELETE FROM agent_steps WHERE session_id IN (SELECT id FROM agent_sessions WHERE test_case_id = ?)").run(testCaseId)
-    db.prepare("DELETE FROM agent_sessions WHERE test_case_id = ?").run(testCaseId)
-    db.prepare("DELETE FROM recorder_sessions WHERE test_case_id = ?").run(testCaseId)
     db.prepare("DELETE FROM runs WHERE test_case_id = ?").run(testCaseId)
     db.prepare("DELETE FROM scripts WHERE test_case_id = ?").run(testCaseId)
     db.prepare("DELETE FROM test_cases WHERE id = ?").run(testCaseId)
@@ -117,7 +113,7 @@ export const deleteTestCase = (db: DatabaseSync, testCaseId: string): string[] =
     db.exec("ROLLBACK")
     throw error
   }
-  return [...runIds, ...agentIds]
+  return runIds
 }
 
 export const listDependentTestCasesForCase = (db: DatabaseSync, dependencyCaseId: string): TestCase[] => {

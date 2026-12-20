@@ -1,50 +1,6 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite"
-
-import type { CopilotSecretState } from "../../copilot.js"
-import type {
-  AgentSession,
-  AgentStep,
-  ExecutionRun,
-  GitAuthProfile,
-  LlmSessionConfig,
-  Module,
-  Project,
-  ProjectWorkspace,
-  RecorderSession,
-  ScriptArtifact,
-  TestCase,
-  UpsertGitAuthProfileRequest,
-  UpsertModuleRequest,
-  UpsertProjectRequest,
-  UpsertProjectWorkspaceRequest,
-  UpsertTestCaseRequest,
-} from "@browsewright/shared"
-import {
-  mapAgentSession,
-  mapAgentStep,
-  mapGitAuthProfile,
-  mapPersistedLlmState,
-  mapLlmState,
-  mapModule,
-  mapProject,
-  mapProjectWorkspace,
-  mapRecorderSession,
-  mapRun,
-  mapScript,
-  mapTestCase,
-  type AgentSessionRow,
-  type AgentStepRow,
-  type GitAuthProfileRow,
-  type LlmSessionRow,
-  type ModuleRow,
-  type ProjectRow,
-  type ProjectWorkspaceRow,
-  type RecorderSessionRow,
-  type RunRow,
-  type ScriptRow,
-  type TestCaseRow,
-} from "../mappers.js"
-import { now, toPublicLlmState, type PersistedLlmState } from "../shared.js"
+import type { ScriptArtifact } from "@browsewright/shared"
+import { mapScript, type ScriptRow } from "../mappers.js"
 
 const typedRows = <TRow>(rows: Record<string, SQLOutputValue>[]): TRow[] => rows as unknown as TRow[]
 const typedRow = <TRow>(row: Record<string, SQLOutputValue> | undefined): TRow | undefined => row as TRow | undefined
@@ -72,7 +28,7 @@ export const insertScript = (db: DatabaseSync, script: ScriptArtifact) => {
           INSERT INTO scripts (id, test_case_id, version, source, provider, prompt, code, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `)
-      .run(script.id, script.testCaseId, script.version, script.source, script.provider, script.prompt, script.code, script.createdAt)
+      .run(script.id, script.testCaseId, script.version, script.source, script.provider ?? "manual", script.prompt, script.code, script.createdAt)
     db.prepare("UPDATE test_cases SET latest_script_id = ?, ai_script = ? WHERE id = ?").run(script.id, script.code, script.testCaseId)
     db.exec("RELEASE save_script")
   } catch (error) {

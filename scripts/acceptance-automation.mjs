@@ -133,15 +133,88 @@ try {
   const ops = await connect("--operate", projectId)
   assert(!(await inspect.listTools()).tools.some((t) => t.name === "bw_schedule"))
   assert((await inspect.callTool({ name: "bw_schedule", arguments: {} })).isError)
-  assert((await call(inspect, "bw_status")).ready)
+  const statusInfo = await call(inspect, "bw_status")
+  assert(statusInfo.ready)
+  assert.equal(statusInfo.visionProvider, "disabled")
+  const capsDefault = await api("settings/capabilities")
+  assert.equal(capsDefault.vision.provider, "disabled")
+  const putCaps = async (vision) => {
+    const res = await fetch(base + "/api/settings/capabilities", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ vision }),
+    })
+    assert.equal(res.status, 200)
+    return (await res.json()).data
+  }
+  const capsSaved = await putCaps({
+    provider: "openai-compatible",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "qwen2.5vl:3b",
+    apiKey: "sk-test-secret-123",
+  })
+  assert.equal(capsSaved.vision.provider, "openai-compatible")
+  assert.equal(capsSaved.vision.apiKeyConfigured, true)
+  assert.equal(capsSaved.vision.apiKey, undefined)
+  assert(!JSON.stringify(capsSaved).includes("sk-test-secret-123"))
+  assert.equal((await api("ready")).visionProvider, "openai-compatible")
+  assert.equal((await call(inspect, "bw_status")).visionProvider, "openai-compatible")
+  await putCaps({ provider: "disabled", apiKey: "" })
+  assert.equal((await call(inspect, "bw_status")).visionProvider, "disabled")
+  console.log("PASS capabilities settings persist, redact apiKey, and surface visionProvider in ready/bw_status")
+  // Verify when: "always" teardown runs even when a preceding step fails with onFailure: "stop"
+  const mkCase = async (code, scriptCode) => {
+    const tc = await api("projects/" + projectId + "/test-cases", {
+      caseCode: code,
+      purpose: code,
+      steps: ["run"],
+      expectedResult: "ok",
+      testType: "smoke",
+    })
+    await api("test-cases/" + tc.id + "/scripts", { code: scriptCode })
+    return tc
+  }
+  const failCase = await mkCase("TD_FAIL", "throw new Error('boom-main')")
+  const skipCase = await mkCase("TD_SKIP", "result.setAll({ skipped: false })")
+  const cleanCase = await mkCase("TD_CLEAN", "result.setAll({ cleaned: true })")
+  const tdTask = await api("tasks", {
+    projectId,
+    name: "Teardown Check",
+    items: [
+      { caseId: failCase.id, onFailure: "stop" },
+      { caseId: skipCase.id, when: "on_success" },
+      { caseId: cleanCase.id, when: "always" },
+    ],
+  })
+  const { taskRun: tdStart } = await api("tasks/" + tdTask.id + "/run", {})
+  let tdDone
+  for (let i = 0; i < 100; i++) {
+    tdDone = (await api("tasks/" + tdTask.id + "/runs")).find((t) => t.id === tdStart.id)
+    if (["passed", "failed", "cancelled", "interrupted"].includes(tdDone?.status)) break
+    await delay(150)
+  }
+  assert.equal(tdDone.status, "failed")
+  assert.equal(tdDone.failedCount, 1)
+  assert.equal(tdDone.skippedCount, 1)
+  assert.equal(tdDone.passedCount, 1)
+  assert.equal(tdDone.runIds.length, 2)
+  assert.equal((await api("runs/" + tdDone.runIds[0])).testCaseId, failCase.id)
+  assert.equal((await api("runs/" + tdDone.runIds[1])).testCaseId, cleanCase.id)
+  assert.equal((await api("runs/" + tdDone.runIds[1])).status, "passed")
+  await fetch(base + "/api/tasks/" + tdTask.id, { method: "DELETE" })
+  for (const tc of [failCase, skipCase, cleanCase]) {
+    await fetch(base + "/api/test-cases/" + tc.id, { method: "DELETE" })
+  }
+  console.log("PASS when='always' teardown step executes after fail-fast stop while keeping taskRun failed")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)
-  assert.equal(list.automations[0].id, taskId)
+  const demoEntry = list.automations.find((a) => a.id === taskId)
+  assert(demoEntry)
   const cli = execFileSync(process.execPath, ["apps/server/dist/mcp/cli.js", projectId, "list"], { env })
   assert.deepEqual(JSON.parse(cli), list)
   const schedule = (plan, action, dailyAt) =>
     call(ops, "bw_schedule", { id: plan.id, expectedUpdatedAt: plan.updatedAt, action, dailyAt })
-  const plan = list.automations[0].schedules[0]
+  const plan = demoEntry.schedules[0]
   assert.equal(plan.enabled, false)
   const then = new Date(Date.now() + 3600000)
   const time = [then.getHours(), then.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":")

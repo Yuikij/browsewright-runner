@@ -1,4 +1,4 @@
-import type { ExecutionRun, PersistedTaskControlCommand, Task, TaskRun, TestCase } from "@browsewright/shared"
+import type { ExecutionRun, Task, TaskRun, TestCase } from "@browsewright/shared"
 
 import { EmptyState } from "../../components/empty-state"
 import { PageHeader } from "../../components/page-header"
@@ -27,9 +27,6 @@ type RunsListProps = {
   onOpenTask: (taskRunId: string, run?: ExecutionRun | null) => void
   onOpenTemporaryRun: (run: ExecutionRun) => void
   temporaryRuns: ExecutionRun[]
-  projectControlCommands: PersistedTaskControlCommand[]
-  projectControlCommandsError: string | null
-  projectControlCommandsLoading: boolean
   runCaseMap: Map<string, TestCase>
   statusFilter: "all" | "running" | "passed" | "failed"
   taskMap: Map<string, Task>
@@ -50,9 +47,6 @@ export function RunsList({
   onOpenTask,
   onOpenTemporaryRun,
   temporaryRuns,
-  projectControlCommands,
-  projectControlCommandsError,
-  projectControlCommandsLoading,
   runCaseMap,
   statusFilter,
   taskMap,
@@ -195,49 +189,6 @@ export function RunsList({
           </CardContent>
         </Card>
       ) : null}
-
-      <Card className="border-border bg-card/20 backdrop-blur-md shadow-sm overflow-hidden rounded-2xl">
-        <CardHeader className="border-b border-border bg-secondary/15 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <CardTitle className="text-base font-bold text-foreground">{t("runs.recentControlCommands")}</CardTitle>
-            <CardDescription className="text-xs">{t("runs.recentControlCommandsDescription")}</CardDescription>
-          </div>
-          <Badge tone="default">{t("runs.recentCount", { count: projectControlCommands.length })}</Badge>
-        </CardHeader>
-        <CardContent className="p-6">
-          {projectControlCommandsLoading ? (
-            <div className="rounded-xl border border-border/60 bg-card/50 px-4 py-5 text-sm text-muted-foreground">{t("runs.loadingControlCommands")}</div>
-          ) : projectControlCommandsError ? (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-5 text-sm text-destructive">{projectControlCommandsError}</div>
-          ) : projectControlCommands.length === 0 ? (
-            <EmptyState description={t("runs.noProjectCommandsDescription")} title={t("runs.noProjectCommandsTitle")} />
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {projectControlCommands.map((command) => {
-                const statusTone = command.status === "applied" ? "success" : command.status === "rejected" ? "danger" : command.status === "orphaned" ? "warning" : "default"
-                return (
-                  <div key={command.id} className="rounded-xl border border-border/70 bg-card/70 px-4 py-3 shadow-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs text-foreground">#{command.id.slice(0, 8)}</span>
-                      <Badge tone={statusTone}>{command.status}</Badge>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Badge tone="default">{command.taskKind}</Badge>
-                      <Badge tone={statusTone}>{command.action}</Badge>
-                    </div>
-                    <div className="mt-3 text-[11px] text-muted-foreground font-mono space-y-1">
-                      <div>{t("runs.commandTarget", { id: command.taskId.slice(0, 8) })}</div>
-                      <div>{formatDateTime(command.requestedAt)}</div>
-                      <div>{command.resolvedAt ? t("runs.resolvedAt", { time: formatDateTime(command.resolvedAt) }) : t("runs.pendingResolution")}</div>
-                    </div>
-                    {command.note ? <p className="mt-3 text-xs text-muted-foreground leading-relaxed line-clamp-3">{command.note}</p> : null}
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       <Card className="border-border bg-card/20 backdrop-blur-md shadow-sm overflow-hidden rounded-2xl">
         <CardHeader className="border-b border-border bg-secondary/15 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">

@@ -11,21 +11,10 @@ export type TaskRunStatus =
   | "failed"
 export type TaskRunVerificationStatus = "passed" | "failed"
 export type ScheduleTriggerKind = "at" | "cron"
-export type TaskKind = "agent" | "run" | "task-run" | "recorder"
+export type TaskKind = "run" | "task-run" | "recorder"
 export type TaskControlAction = "pause" | "resume" | "cancel"
-export type TaskControlCommandStatus = "requested" | "applied" | "rejected" | "orphaned"
 export type TaskItemFailurePolicy = "stop" | "continue"
-
-export interface PersistedTaskControlCommand {
-  id: Identifier
-  taskKind: TaskKind
-  taskId: Identifier
-  action: TaskControlAction
-  status: TaskControlCommandStatus
-  requestedAt: string
-  resolvedAt?: string
-  note?: string
-}
+export type TaskItemWhen = "on_success" | "always"
 
 /**
  * 任务（Task）是可持久化、可编辑的编排实体，取代了原先"测试集 + 调度触发器"的双重概念。
@@ -52,8 +41,15 @@ export interface TaskItem {
   caseId: Identifier
   /** 该用例的初始 URL（必须为项目下 TargetUrl 的 id）；省略则使用项目主域名。 */
   targetUrlId?: Identifier
-  /** 该用例失败后的编排行为：stop=终止后续步骤；continue=记录失败但继续执行后续步骤。默认 stop。 */
+  /** 该用例失败后的编排行为：stop=终止后续普通步骤；continue=记录失败但继续执行后续步骤。默认 stop。 */
   onFailure?: TaskItemFailurePolicy
+  /**
+   * 何时执行该步骤：
+   * - `on_success`（默认）：前面主链未中止时执行；
+   * - `always`：即使前面步骤失败中止了主链，仍继续执行（用于 ToB 后置清理 / teardown）。
+   * 显式取消任务（cancel）仍会跳过后续步骤。
+   */
+  when?: TaskItemWhen
   /**
    * 续用上一个用例的会话：以上一用例结束时的登录态（storage state）与停留页面作为本用例的起点，
    * 并继承执行链中已产出的 outputs。仅当上一用例执行通过时生效；首个用例忽略该配置。

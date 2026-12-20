@@ -39,7 +39,7 @@ export interface HashState {
 export const sectionUrlPolicy: Record<WorkspaceSection, ReadonlyArray<HashKey>> = {
   automations: ["projectId"],
   dashboard: [],
-  llmConnections: [],
+  settings: [],
   projects: [],
   cases: ["projectId", "caseId"],
   tasks: ["projectId", "taskId"],

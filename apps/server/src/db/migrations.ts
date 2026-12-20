@@ -39,10 +39,14 @@ const migrations: DatabaseMigration[] = [
     version: 4,
     name: "task_run_agent_tracking_columns",
     run: (db) => {
-      ensureColumn(db, "task_runs", "current_agent_id", "TEXT")
-      ensureColumn(db, "task_runs", "last_agent_id", "TEXT")
-      ensureColumn(db, "agent_sessions", "task_run_id", "TEXT")
-      ensureColumn(db, "agent_sessions", "direct_result", "TEXT")
+      if (hasTable(db, "task_runs")) {
+        ensureColumn(db, "task_runs", "current_agent_id", "TEXT")
+        ensureColumn(db, "task_runs", "last_agent_id", "TEXT")
+      }
+      if (hasTable(db, "agent_sessions")) {
+        ensureColumn(db, "agent_sessions", "task_run_id", "TEXT")
+        ensureColumn(db, "agent_sessions", "direct_result", "TEXT")
+      }
     },
   },
   {
@@ -137,7 +141,27 @@ const migrations: DatabaseMigration[] = [
     run: (db) => ensureColumn(db, "runs", "api_result", "TEXT"),
   },
   { version:13,name:"releases_agent_access_and_plan_history",run:deliverySchema },
+  {
+    version: 14,
+    name: "settings_table",
+    run: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `)
+    },
+  },
 ]
+
+const hasTable = (db: DatabaseSync, tableName: string) => {
+  const row = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(tableName) as { name?: string } | undefined
+  return Boolean(row?.name)
+}
 
 const ensureColumn = (db: DatabaseSync, tableName: string, columnName: string, definition: string) => {
   const columns = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>

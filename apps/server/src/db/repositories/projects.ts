@@ -1,52 +1,16 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite"
 
-import type { CopilotSecretState } from "../../copilot.js"
 import type {
-  AgentSession,
-  AgentStep,
-  ExecutionRun,
-  GitAuthProfile,
-  LlmSessionConfig,
-  Module,
   Project,
-  ProjectWorkspace,
-  RecorderSession,
-  ScriptArtifact,
-  TestCase,
-  UpsertGitAuthProfileRequest,
-  UpsertModuleRequest,
   UpsertProjectRequest,
-  UpsertProjectWorkspaceRequest,
-  UpsertTestCaseRequest,
 } from "@browsewright/shared"
 import {
-  mapAgentSession,
-  mapAgentStep,
-  mapGitAuthProfile,
-  mapPersistedLlmState,
-  mapLlmState,
-  mapModule,
   mapProject,
-  mapProjectWorkspace,
-  mapRecorderSession,
-  mapRun,
-  mapScript,
   mapTargetUrl,
-  mapTestCase,
-  type AgentSessionRow,
-  type AgentStepRow,
-  type GitAuthProfileRow,
-  type LlmSessionRow,
-  type ModuleRow,
   type ProjectRow,
-  type ProjectWorkspaceRow,
-  type RecorderSessionRow,
-  type RunRow,
-  type ScriptRow,
   type TargetUrlRow,
-  type TestCaseRow,
 } from "../mappers.js"
-import { now, toPublicLlmState, type PersistedLlmState } from "../shared.js"
+import { now } from "../shared.js"
 
 const typedRows = <TRow>(rows: Record<string, SQLOutputValue>[]): TRow[] => rows as unknown as TRow[]
 const typedRow = <TRow>(row: Record<string, SQLOutputValue> | undefined): TRow | undefined => row as TRow | undefined
@@ -67,12 +31,6 @@ export const getProject = (db: DatabaseSync, projectId: string): Project | undef
 }
 
 
-export const getProjectWorkspace = (db: DatabaseSync, projectId: string): ProjectWorkspace | undefined => {
-  const row = typedRow<ProjectWorkspaceRow>(db.prepare("SELECT * FROM project_workspaces WHERE project_id = ?").get(projectId))
-  return row ? mapProjectWorkspace(row) : undefined
-}
-
-
 export const upsertProject = (db: DatabaseSync, input: UpsertProjectRequest & { id: string }) => {
   const existing = getProject(db, input.id)
   const timestamp = now()
@@ -90,119 +48,33 @@ export const upsertProject = (db: DatabaseSync, input: UpsertProjectRequest & { 
 }
 
 
-export const upsertProjectWorkspace = (
-  db: DatabaseSync,
-  projectId: string,
-  managedRoot: string,
-  input: UpsertProjectWorkspaceRequest,
-  overrides?: Partial<Pick<ProjectWorkspace, "status" | "lastSyncedAt" | "lastError" | "lastCommitSha">>,
-) => {
-  const existing = getProjectWorkspace(db, projectId)
-  const timestamp = now()
-  const nextStatus = overrides?.status ?? existing?.status ?? "missing"
-  const nextLastSyncedAt = Object.prototype.hasOwnProperty.call(overrides ?? {}, "lastSyncedAt")
-    ? overrides?.lastSyncedAt
-    : existing?.lastSyncedAt ?? undefined
-  const nextLastError = Object.prototype.hasOwnProperty.call(overrides ?? {}, "lastError")
-    ? overrides?.lastError
-    : existing?.lastError ?? undefined
-  const nextLastCommitSha = Object.prototype.hasOwnProperty.call(overrides ?? {}, "lastCommitSha")
-    ? overrides?.lastCommitSha
-    : existing?.lastCommitSha ?? undefined
-
-  if (existing) {
-    db.prepare(`
-      UPDATE project_workspaces
-      SET source_kind = ?, managed_root = ?, git_repo_url = ?, local_source_path = ?, branch = ?, ref = ?,
-          last_commit_sha = ?, git_auth_profile_id = ?, status = ?, last_synced_at = ?, last_error = ?, updated_at = ?
-      WHERE project_id = ?
-    `).run(
-      input.sourceKind,
-      managedRoot,
-      input.gitRepoUrl ?? "",
-      input.localSourcePath ?? "",
-      input.branch ?? "",
-      input.ref ?? "",
-      nextLastCommitSha ?? null,
-      input.gitAuthProfileId ?? null,
-      nextStatus,
-      nextLastSyncedAt ?? null,
-      nextLastError ?? null,
-      timestamp,
-      projectId,
-    )
-  } else {
-    db.prepare(`
-      INSERT INTO project_workspaces (
-        project_id, source_kind, managed_root, git_repo_url, local_source_path, branch, ref, last_commit_sha,
-        git_auth_profile_id, status, last_synced_at, last_error, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      projectId,
-      input.sourceKind,
-      managedRoot,
-      input.gitRepoUrl ?? "",
-      input.localSourcePath ?? "",
-      input.branch ?? "",
-      input.ref ?? "",
-      nextLastCommitSha ?? null,
-      input.gitAuthProfileId ?? null,
-      nextStatus,
-      nextLastSyncedAt ?? null,
-      nextLastError ?? null,
-      timestamp,
-      timestamp,
-    )
-  }
-
-  return getProjectWorkspace(db, projectId)
-}
-
-
 /**
- * 删除项目及其关联数据，返回被删除的 run / agent session id（用于清理产物目录）。
- * 注意：本库 `PRAGMA foreign_keys = OFF`，外键 ON DELETE CASCADE 不会触发，所有子表都要在此手动删除，
- * 否则会残留孤儿数据（如项目删了但 data_tables / tasks / task_runs / schedule_triggers 还在）。
- * 顺序按「子→父」，且引用 task/task_run 的表要在其被删前先删。
+ * 删除项目及其关联数据，返回被删除的 run id（用于清理产物目录）。
  */
 export const deleteProject = (db: DatabaseSync, projectId: string): string[] => {
   const runIds = (db.prepare("SELECT id FROM runs WHERE project_id = ?").all(projectId) as Array<{ id: string }>).map((row) => row.id)
-  const agentIds = (db.prepare("SELECT id FROM agent_sessions WHERE project_id = ?").all(projectId) as Array<{ id: string }>).map((row) => row.id)
   db.exec("BEGIN")
   try {
-    // 任务控制指令 / 租约按 task_id 关联（无 project_id 列），趁 tasks / task_runs 还在时先按其 id 清掉。
-    db.prepare("DELETE FROM task_control_commands WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR task_id IN (SELECT id FROM task_runs WHERE project_id = ?)").run(projectId, projectId)
-    db.prepare("DELETE FROM task_leases WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR task_id IN (SELECT id FROM task_runs WHERE project_id = ?)").run(projectId, projectId)
-    // agent / recorder / 运行记录
-    db.prepare("DELETE FROM agent_steps WHERE session_id IN (SELECT id FROM agent_sessions WHERE project_id = ?)").run(projectId)
-    db.prepare("DELETE FROM agent_sessions WHERE project_id = ?").run(projectId)
-    db.prepare("DELETE FROM recorder_sessions WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM runs WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM task_runs WHERE project_id = ?").run(projectId)
-    // 任务与定时触发
     db.prepare("DELETE FROM schedule_triggers WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM tasks WHERE project_id = ?").run(projectId)
-    // 鉴权档案及其校验任务 / 状态
-    db.prepare("DELETE FROM validation_tasks WHERE profile_id IN (SELECT id FROM auth_profiles WHERE project_id = ?)").run(projectId)
     db.prepare("DELETE FROM auth_profile_states WHERE auth_profile_id IN (SELECT id FROM auth_profiles WHERE project_id = ?)").run(projectId)
     db.prepare("DELETE FROM auth_profiles WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM target_urls WHERE project_id = ?").run(projectId)
-    // 项目数据表（列 / 行 → 表）
     db.prepare("DELETE FROM data_table_rows WHERE table_id IN (SELECT id FROM data_tables WHERE project_id = ?)").run(projectId)
     db.prepare("DELETE FROM data_table_columns WHERE table_id IN (SELECT id FROM data_tables WHERE project_id = ?)").run(projectId)
     db.prepare("DELETE FROM data_tables WHERE project_id = ?").run(projectId)
-    // 用例与脚本
     db.prepare("DELETE FROM scripts WHERE test_case_id IN (SELECT id FROM test_cases WHERE project_id = ?)").run(projectId)
     db.prepare("DELETE FROM test_cases WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM modules WHERE project_id = ?").run(projectId)
-    db.prepare("DELETE FROM project_workspaces WHERE project_id = ?").run(projectId)
     db.prepare("DELETE FROM projects WHERE id = ?").run(projectId)
     db.exec("COMMIT")
   } catch (error) {
     db.exec("ROLLBACK")
     throw error
   }
-  return [...runIds, ...agentIds]
+  return runIds
 }
 
 

@@ -2,7 +2,7 @@ import { useCallback } from "react"
 import type { WorkspaceActionParams } from "../types.js"
 import { request } from "../../api.js"
 import { apiRoutes } from "../../apiRoutes.js"
-import { emptyProjectForm, emptyWorkspaceForm } from "../../workspaceForms.js"
+import { emptyProjectForm } from "../../workspaceForms.js"
 import { useConfirm } from "../../components/ui/confirm.js"
 import { t } from "../../../i18n/index.js"
 import type { Module, Project, AuthProfile, TargetUrl, UpsertAuthProfileRequest } from "@browsewright/shared"
@@ -14,7 +14,6 @@ export function useProjectActions(params: WorkspaceActionParams) {
     selectedProject,
     projectForm,
     setProjectForm,
-    setWorkspaceForm,
     setSelectedProjectId,
     setTasks,
     setTestCases,
@@ -22,12 +21,7 @@ export function useProjectActions(params: WorkspaceActionParams) {
     setTaskRuns,
     setRecorderSessions,
     setScripts,
-    setProjectWorkspace,
-    setGitAuthProfiles,
     setAuthProfiles,
-    setWorkspaceTree,
-    setWorkspaceSearchResults,
-    setSelectedWorkspaceFile,
     setSelectedCaseId,
     setActiveRun,
     setBusy,
@@ -61,12 +55,7 @@ export function useProjectActions(params: WorkspaceActionParams) {
     setTaskRuns([])
     setRecorderSessions([])
     setScripts([])
-    setProjectWorkspace(null)
-    setGitAuthProfiles([])
     setAuthProfiles([])
-    setWorkspaceTree([])
-    setWorkspaceSearchResults([])
-    setSelectedWorkspaceFile(null)
     setSelectedCaseId(null)
     setActiveRun(null)
   }
@@ -76,7 +65,6 @@ export function useProjectActions(params: WorkspaceActionParams) {
   const startNewProjectDraft = () => {
     setSelectedProjectId(null)
     setProjectForm(emptyProjectForm())
-    setWorkspaceForm(emptyWorkspaceForm())
   }
 
   const saveProject = async () => {
@@ -261,24 +249,6 @@ export function useProjectActions(params: WorkspaceActionParams) {
     }
   }
 
-  const generateValidationScript = async (profileId: string, targetUrlId: string): Promise<string | null> => {
-    if (!selectedProject) return null
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await request<{ taskId: string }>(
-        apiRoutes.authProfiles.generateValidationScript(profileId),
-        { method: "POST", body: JSON.stringify({ projectId: selectedProject.id, targetUrlId }) },
-      )
-      setBusy(false)
-      return result.data.taskId
-    } catch (reason) {
-      setError((reason as Error).message)
-      setBusy(false)
-      return null
-    }
-  }
-
   const refreshAuthProfiles = useCallback(async () => {
     if (!selectedProject) return
     const result = await request<AuthProfile[]>(apiRoutes.projects.authProfiles(selectedProject.id))
@@ -325,24 +295,6 @@ export function useProjectActions(params: WorkspaceActionParams) {
         { method: "POST", body: JSON.stringify({ targetUrlId }) },
       )
       return result.data
-    } catch (reason) {
-      setError((reason as Error).message)
-      return null
-    }
-  }
-
-  /**
-   * 触发"检查登录状态"重放任务（按 targetUrl）。
-   */
-  const checkLoginStatus = async (profileId: string, targetUrlId: string): Promise<string | null> => {
-    if (!selectedProject) return null
-    setError(null)
-    try {
-      const result = await request<{ taskId: string }>(
-        apiRoutes.authProfiles.checkLoginStatus(profileId),
-        { method: "POST", body: JSON.stringify({ projectId: selectedProject.id, targetUrlId }) },
-      )
-      return result.data.taskId
     } catch (reason) {
       setError((reason as Error).message)
       return null
@@ -422,9 +374,7 @@ export function useProjectActions(params: WorkspaceActionParams) {
     deleteModule,
     saveAuthProfile,
     deleteAuthProfile,
-    generateValidationScript,
     refreshAuthProfiles,
-    checkLoginStatus,
     refreshAuthProfileState,
     setAuthProfilePostLoginUrl,
     listTargetUrls,

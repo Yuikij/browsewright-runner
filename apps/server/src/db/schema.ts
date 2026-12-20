@@ -112,8 +112,6 @@ export const createBaseSchema = (db: DatabaseSync) => {
       skipped_count INTEGER NOT NULL,
       run_ids TEXT NOT NULL,
       current_run_id TEXT,
-      current_agent_id TEXT,
-      last_agent_id TEXT,
       logs TEXT NOT NULL,
       started_at TEXT NOT NULL,
       finished_at TEXT,
@@ -124,31 +122,9 @@ export const createBaseSchema = (db: DatabaseSync) => {
       FOREIGN KEY(project_id) REFERENCES projects(id)
     );
 
-    CREATE TABLE IF NOT EXISTS llm_session (
-      singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
-      provider TEXT NOT NULL,
-      proxy_endpoint TEXT NOT NULL,
-      model TEXT NOT NULL,
-      signed_in INTEGER NOT NULL,
-      connection_status TEXT NOT NULL,
-      base_url TEXT NOT NULL,
-      login_mode TEXT NOT NULL,
-      last_synced_at TEXT,
-      last_error TEXT,
-      pending_device_auth TEXT,
-      feature_flags TEXT NOT NULL,
-      copilot_secrets TEXT NOT NULL,
-      configs_json TEXT,
-      llm_secrets_json TEXT,
-      active_config_id TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS llm_states (
-      owner_key TEXT PRIMARY KEY,
-      configs_json TEXT NOT NULL,
-      llm_secrets_json TEXT,
-      active_config_id TEXT,
-      active_vision_config_id TEXT,
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
 
@@ -177,97 +153,6 @@ export const createBaseSchema = (db: DatabaseSync) => {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       FOREIGN KEY(project_id) REFERENCES projects(id)
-    );
-
-    CREATE TABLE IF NOT EXISTS project_workspaces (
-      project_id TEXT PRIMARY KEY,
-      source_kind TEXT NOT NULL,
-      managed_root TEXT NOT NULL,
-      git_repo_url TEXT NOT NULL DEFAULT '',
-      local_source_path TEXT NOT NULL DEFAULT '',
-      branch TEXT NOT NULL DEFAULT '',
-      ref TEXT NOT NULL DEFAULT '',
-      last_commit_sha TEXT,
-      git_auth_profile_id TEXT,
-      status TEXT NOT NULL DEFAULT 'missing',
-      last_synced_at TEXT,
-      last_error TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS git_auth_profiles (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      host_pattern TEXT NOT NULL,
-      username TEXT,
-      secret TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS agent_sessions (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL,
-      test_case_id TEXT NOT NULL,
-      mode TEXT NOT NULL,
-      status TEXT NOT NULL,
-      verification_status TEXT NOT NULL,
-      result_script_id TEXT,
-      latest_script_id TEXT,
-      latest_run_id TEXT,
-      warmup_run_id TEXT,
-      task_run_id TEXT,
-      precondition_summary TEXT,
-      final_summary TEXT,
-      direct_result TEXT,
-      error TEXT,
-      started_at TEXT NOT NULL,
-      finished_at TEXT,
-      FOREIGN KEY(project_id) REFERENCES projects(id),
-      FOREIGN KEY(test_case_id) REFERENCES test_cases(id)
-    );
-
-    CREATE TABLE IF NOT EXISTS agent_steps (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL,
-      type TEXT NOT NULL,
-      stage TEXT,
-      title TEXT NOT NULL,
-      content TEXT NOT NULL,
-      detail TEXT,
-      status TEXT NOT NULL,
-      tool_name TEXT,
-      timestamp TEXT NOT NULL,
-      payload_json TEXT,
-      screenshot_url TEXT,
-      url TEXT,
-      file_name TEXT,
-      selector TEXT,
-      run_id TEXT,
-      script_id TEXT,
-      position INTEGER NOT NULL,
-      FOREIGN KEY(session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS recorder_sessions (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL,
-      test_case_id TEXT NOT NULL,
-      status TEXT NOT NULL,
-      test_base_url TEXT NOT NULL,
-      current_viewport TEXT NOT NULL,
-      current_url TEXT,
-      page_title TEXT,
-      actions TEXT NOT NULL,
-      artifacts TEXT NOT NULL,
-      generated_script_id TEXT,
-      started_at TEXT NOT NULL,
-      finished_at TEXT,
-      error TEXT,
-      FOREIGN KEY(test_case_id) REFERENCES test_cases(id)
     );
 
     CREATE TABLE IF NOT EXISTS auth_profiles (
@@ -327,53 +212,6 @@ export const createBaseSchema = (db: DatabaseSync) => {
       FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
       FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
     );
-
-    CREATE TABLE IF NOT EXISTS validation_tasks (
-      id TEXT PRIMARY KEY,
-      profile_id TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      target_url_id TEXT,
-      status TEXT NOT NULL,
-      steps_json TEXT NOT NULL DEFAULT '[]',
-      error TEXT,
-      check_result_json TEXT,
-      result_profile_json TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY(profile_id) REFERENCES auth_profiles(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS task_control_commands (
-      id TEXT PRIMARY KEY,
-      task_kind TEXT NOT NULL,
-      task_id TEXT NOT NULL,
-      action TEXT NOT NULL,
-      status TEXT NOT NULL,
-      requested_at TEXT NOT NULL,
-      resolved_at TEXT,
-      note TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS task_leases (
-      task_kind TEXT NOT NULL,
-      task_id TEXT NOT NULL,
-      status TEXT NOT NULL,
-      recovery_policy TEXT NOT NULL,
-      lease_owner TEXT,
-      lease_acquired_at TEXT,
-      lease_heartbeat_at TEXT,
-      lease_expires_at TEXT,
-      checkpoint_json TEXT,
-      request_json TEXT,
-      recovery_attempts INTEGER NOT NULL DEFAULT 0,
-      last_recovery_started_at TEXT,
-      last_recovered_at TEXT,
-      last_error TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      PRIMARY KEY(task_kind, task_id)
-    );
-
   `)
 
   db.exec(`
@@ -386,15 +224,6 @@ export const createBaseSchema = (db: DatabaseSync) => {
     CREATE INDEX IF NOT EXISTS idx_task_runs_project_id ON task_runs(project_id);
     CREATE INDEX IF NOT EXISTS idx_task_runs_task_id ON task_runs(task_id);
     CREATE INDEX IF NOT EXISTS idx_modules_project_id ON modules(project_id);
-    CREATE INDEX IF NOT EXISTS idx_project_workspaces_status ON project_workspaces(status);
-    CREATE INDEX IF NOT EXISTS idx_project_workspaces_git_auth_profile_id ON project_workspaces(git_auth_profile_id);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_git_auth_profiles_name ON git_auth_profiles(name);
-    CREATE INDEX IF NOT EXISTS idx_git_auth_profiles_host_pattern ON git_auth_profiles(host_pattern);
-    CREATE INDEX IF NOT EXISTS idx_agent_sessions_project_id ON agent_sessions(project_id);
-    CREATE INDEX IF NOT EXISTS idx_agent_sessions_test_case_id ON agent_sessions(test_case_id);
-    CREATE INDEX IF NOT EXISTS idx_agent_steps_session_id ON agent_steps(session_id, position ASC);
-    CREATE INDEX IF NOT EXISTS idx_recorder_sessions_project_id ON recorder_sessions(project_id);
-    CREATE INDEX IF NOT EXISTS idx_recorder_sessions_test_case_id ON recorder_sessions(test_case_id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_test_cases_project_case_code ON test_cases(project_id, case_code);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_modules_project_name ON modules(project_id, name);
     CREATE INDEX IF NOT EXISTS idx_target_urls_project_id ON target_urls(project_id);
@@ -405,10 +234,5 @@ export const createBaseSchema = (db: DatabaseSync) => {
     CREATE INDEX IF NOT EXISTS idx_task_runs_schedule_trigger_id ON task_runs(schedule_trigger_id);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
-    CREATE INDEX IF NOT EXISTS idx_task_control_commands_task ON task_control_commands(task_kind, task_id, requested_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_task_control_commands_status ON task_control_commands(status, requested_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_task_leases_status_expires ON task_leases(status, lease_expires_at ASC);
-    CREATE INDEX IF NOT EXISTS idx_task_leases_owner_status ON task_leases(lease_owner, status);
   `)
-
 }

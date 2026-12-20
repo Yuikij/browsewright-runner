@@ -89,6 +89,7 @@ export const executePlaywrightRun = async ({
   onLiveViewportEvent,
   requestHumanInput,
   analyzeImage,
+  tesseractBin,
   generateText,
 }: ExecutePlaywrightRunInput) => {
   let session = null
@@ -109,6 +110,7 @@ export const executePlaywrightRun = async ({
       onUpdate,
       requestHumanInput,
       analyzeImage,
+      tesseractBin,
       generateText,
       stepIndex: 1,
       startedLog: "开始执行生成后的 Playwright 脚本。",

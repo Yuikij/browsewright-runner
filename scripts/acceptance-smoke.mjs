@@ -99,8 +99,8 @@ async function main() {
   const testCases = await fetchJson("/api/test-cases").catch((reason) => ({ status: 0, json: undefined }))
   record("testCases.listAll", testCases.status === 200 && isArrayResponse(testCases.json), `status=${testCases.status}`)
 
-  const llm = await fetchJson("/api/llm/state").catch((reason) => ({ status: 0, json: undefined }))
-  record("llm.state", llm.status === 200 && Boolean(llm.json?.data?.session ?? llm.json?.session), `status=${llm.status}`)
+  const caps = await fetchJson("/api/settings/capabilities").catch(() => ({ status: 0, json: undefined }))
+  record("settings.capabilities", caps.status === 200 && Boolean(caps.json?.data?.vision?.provider), `status=${caps.status}`)
 
   const dashboard = await fetchJson("/api/dashboard").catch(() => ({ status: 0 }))
   record("dashboard", dashboard.status === 200, `status=${dashboard.status}`)

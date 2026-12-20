@@ -1,8 +1,4 @@
-import type { PersistedTaskControlCommand, TaskControlAction, TaskKind } from "@browsewright/shared"
-
-import type { BrowsewrightDatabase } from "../db.js"
-import { now } from "../db/shared.js"
-import type { TaskRecoveryPolicy, TaskLeaseStatus } from "../db/shared.js"
+import type { TaskControlAction, TaskKind } from "@browsewright/shared"
 
 export type TaskControllerState = "running" | "paused" | "cancelling"
 
@@ -21,37 +17,20 @@ export interface TaskController {
   onPauseChange(handler: (paused: boolean) => void): () => void
 }
 
-interface CreateOptions {
+export interface CreateTaskControllerOptions {
   kind: TaskKind
   id: string
   projectId?: string
   testCaseId?: string
-  recoveryPolicy?: TaskRecoveryPolicy
-  request?: Record<string, unknown>
-  buildCheckpoint?: () => Record<string, unknown>
   applyAction?: (action: TaskControlAction) => boolean | Promise<boolean>
-  onLeaseLost?: (reason: string) => void | Promise<void>
-  leaseDurationMs?: number
 }
 
 interface ManagedTaskController {
   controller: TaskController
-  recoveryPolicy: TaskRecoveryPolicy
-  request?: Record<string, unknown>
-  buildCheckpoint?: () => Record<string, unknown>
   applyAction?: (action: TaskControlAction) => boolean | Promise<boolean>
-  onLeaseLost?: (reason: string) => void | Promise<void>
-  leaseDurationMs: number
-  heartbeatTimer?: ReturnType<typeof setInterval>
-  commandTimer?: ReturnType<typeof setInterval>
-  processingCommands: boolean
 }
 
-const DEFAULT_LEASE_DURATION_MS = 15_000
-const DEFAULT_HEARTBEAT_MS = 5_000
-const DEFAULT_COMMAND_POLL_MS = 1_000
-
-function makeController(opts: CreateOptions): TaskController {
+function makeController(opts: CreateTaskControllerOptions): TaskController {
   const abortController = new AbortController()
   let state: TaskControllerState = "running"
   let pausePromise: Promise<void> | null = null
@@ -69,7 +48,7 @@ function makeController(opts: CreateOptions): TaskController {
     }
   }
 
-  const ctrl: TaskController = {
+  return {
     kind: opts.kind,
     id: opts.id,
     projectId: opts.projectId,
@@ -115,12 +94,10 @@ function makeController(opts: CreateOptions): TaskController {
       if (abortController.signal.aborted) return false
       state = "cancelling"
       abortController.abort(reason ? new Error(reason) : undefined)
-      // If currently paused, release the gate so the loop can observe the abort
       const resolver = pauseResolver
       pauseResolver = null
       pausePromise = null
       resolver?.()
-      // Fire cancel side-effects (e.g. closing browser, rejecting human-input promises)
       for (const handler of cancelHandlers) {
         try {
           const ret = handler()
@@ -143,139 +120,19 @@ function makeController(opts: CreateOptions): TaskController {
       }
     },
   }
-  return ctrl
 }
 
 export class TaskControlRegistry {
   private readonly controllers = new Map<string, ManagedTaskController>()
 
-  constructor(
-    private readonly db: BrowsewrightDatabase,
-    private readonly leaseOwner = `lease_owner_${process.pid}_${Math.random().toString(36).slice(2, 10)}`,
-  ) {}
-
-  private buildCheckpoint(managed: ManagedTaskController) {
-    return {
-      controllerState: managed.controller.state,
-      signalAborted: managed.controller.signal.aborted,
-      projectId: managed.controller.projectId ?? null,
-      testCaseId: managed.controller.testCaseId ?? null,
-      updatedAt: now(),
-      ...(managed.buildCheckpoint?.() ?? {}),
-    }
-  }
-
-  private stopLoops(managed: ManagedTaskController) {
-    if (managed.heartbeatTimer) {
-      clearInterval(managed.heartbeatTimer)
-      managed.heartbeatTimer = undefined
-    }
-    if (managed.commandTimer) {
-      clearInterval(managed.commandTimer)
-      managed.commandTimer = undefined
-    }
-  }
-
-  private async processPendingCommandsFor(managed: ManagedTaskController) {
-    if (managed.processingCommands) return
-    managed.processingCommands = true
-    try {
-      const commands = this.db.listRequestedTaskControlCommandsForTask(managed.controller.kind, managed.controller.id)
-      for (const command of commands) {
-        let applied = false
-        let note: string | undefined
-        try {
-          if (managed.applyAction) {
-            applied = await managed.applyAction(command.action)
-          } else {
-            applied = this.applyControllerAction(managed.controller, command.action)
-          }
-          if (!applied) {
-            note = "Task controller unavailable or state transition rejected."
-          }
-        } catch (error) {
-          note = error instanceof Error ? error.message : String(error)
-        }
-        this.db.resolveTaskControlCommand(command.id, applied ? "applied" : "rejected", note)
-      }
-    } finally {
-      managed.processingCommands = false
-    }
-  }
-
-  private applyControllerAction(controller: TaskController, action: PersistedTaskControlCommand["action"]) {
-    switch (action) {
-      case "pause":
-        return controller.pause()
-      case "resume":
-        return controller.resume()
-      case "cancel":
-        return controller.cancel("Task cancelled by command log consumer.")
-      default:
-        return false
-    }
-  }
-
-  private heartbeat(managed: ManagedTaskController) {
-    const ok = this.db.renewTaskLease({
-      taskKind: managed.controller.kind,
-      taskId: managed.controller.id,
-      leaseOwner: this.leaseOwner,
-      leaseDurationMs: managed.leaseDurationMs,
-      checkpoint: this.buildCheckpoint(managed),
-    })
-    if (!ok) {
-      this.stopLoops(managed)
-      managed.controller.cancel("Task lease lost")
-      this.controllers.delete(managed.controller.id)
-      void managed.onLeaseLost?.("Task lease lost")
-    }
-  }
-
-  private startLoops(managed: ManagedTaskController) {
-    const heartbeatTimer = setInterval(() => this.heartbeat(managed), DEFAULT_HEARTBEAT_MS)
-    heartbeatTimer.unref?.()
-    managed.heartbeatTimer = heartbeatTimer
-
-    const commandTimer = setInterval(() => {
-      void this.processPendingCommandsFor(managed)
-    }, DEFAULT_COMMAND_POLL_MS)
-    commandTimer.unref?.()
-    managed.commandTimer = commandTimer
-
-    void this.processPendingCommandsFor(managed)
-  }
-
-  public create(opts: CreateOptions): TaskController {
-    const ctrl = makeController(opts)
-    const managed: ManagedTaskController = {
-      controller: ctrl,
-      recoveryPolicy: opts.recoveryPolicy ?? "restart",
-      request: opts.request,
-      buildCheckpoint: opts.buildCheckpoint,
-      applyAction: opts.applyAction,
-      onLeaseLost: opts.onLeaseLost,
-      leaseDurationMs: opts.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS,
-      processingCommands: false,
-    }
-
-    const acquired = this.db.acquireTaskLease({
-      taskKind: ctrl.kind,
-      taskId: ctrl.id,
-      recoveryPolicy: managed.recoveryPolicy,
-      leaseOwner: this.leaseOwner,
-      leaseDurationMs: managed.leaseDurationMs,
-      checkpoint: this.buildCheckpoint(managed),
-      request: managed.request,
-    })
-    if (!acquired) {
-      const error = new Error("该任务已有一个正在运行的实例（任务锁被占用）。如果确认上一次执行已经中断，请稍候片刻让其锁自动过期后重试，或先取消进行中的任务。") as Error & { code?: string }
+  public create(opts: CreateTaskControllerOptions): TaskController {
+    if (this.controllers.has(opts.id)) {
+      const error = new Error("该任务已有一个正在运行的实例。请先取消进行中的任务后重试。") as Error & { code?: string }
       error.code = "TASK_LEASE_CONFLICT"
       throw error
     }
-
-    this.controllers.set(ctrl.id, managed)
-    this.startLoops(managed)
+    const ctrl = makeController(opts)
+    this.controllers.set(ctrl.id, { controller: ctrl, applyAction: opts.applyAction })
     return ctrl
   }
 
@@ -287,23 +144,29 @@ export class TaskControlRegistry {
     return this.controllers.has(id)
   }
 
-  public poke(taskKind: TaskKind, taskId: string): void {
-    const managed = this.controllers.get(taskId)
-    if (!managed || managed.controller.kind !== taskKind) return
-    void this.processPendingCommandsFor(managed)
+  public async pause(id: string): Promise<boolean> {
+    const managed = this.controllers.get(id)
+    if (!managed) return false
+    return managed.applyAction ? await managed.applyAction("pause") : managed.controller.pause()
   }
 
-  public unregister(id: string, finalStatus: Exclude<TaskLeaseStatus, "active"> = "released"): void {
+  public async resume(id: string): Promise<boolean> {
     const managed = this.controllers.get(id)
-    if (!managed) return
-    this.stopLoops(managed)
-    this.db.finalizeTaskLease({
-      taskKind: managed.controller.kind,
-      taskId: managed.controller.id,
-      leaseOwner: this.leaseOwner,
-      status: finalStatus,
-      checkpoint: this.buildCheckpoint(managed),
-    })
+    if (!managed) return false
+    return managed.applyAction ? await managed.applyAction("resume") : managed.controller.resume()
+  }
+
+  public async cancel(id: string, reason?: string): Promise<boolean> {
+    const managed = this.controllers.get(id)
+    if (!managed) return false
+    return managed.applyAction ? await managed.applyAction("cancel") : managed.controller.cancel(reason)
+  }
+
+  public delete(id: string): void {
+    this.controllers.delete(id)
+  }
+
+  public unregister(id: string): void {
     this.controllers.delete(id)
   }
 

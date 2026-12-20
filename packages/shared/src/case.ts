@@ -1,6 +1,5 @@
 import type { CaseContract } from "./contract.js"
 import type { Identifier } from "./core.js"
-import type { LlmProviderKind } from "./llm.js"
 import type { VerificationStatus } from "./run.js"
 
 export type TestCaseType = "functional" | "regression" | "smoke"
@@ -60,8 +59,8 @@ export interface ScriptArtifact {
   id: Identifier
   testCaseId: Identifier
   version: number
-  source: "generated" | "manual"
-  provider: LlmProviderKind
+  source: "generated" | "manual" | "recorder" | "agent"
+  provider?: string
   prompt: string
   code: string
   createdAt: string

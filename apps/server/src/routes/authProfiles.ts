@@ -9,9 +9,7 @@ import type {
 } from "@browsewright/shared"
 import { store } from "../store.js"
 import { wrapDeleteOperation } from "./errorHandlers.js"
-import { getRequestLlmOwnerKey } from "../auth.js"
 import { buildStorageStateSummary, decorateAuthProfile, decorateAuthProfiles } from "../services/authProfile.utils.js"
-import { createSseStream } from "../sse.js"
 
 export async function authProfilesRoutes(app: FastifyInstance) {
   app.get("/projects/:projectId/auth-profiles", async (request): Promise<ApiEnvelope<AuthProfile[]>> => {
@@ -38,44 +36,6 @@ export async function authProfilesRoutes(app: FastifyInstance) {
       "无法删除该登录态配置：该配置正在被其他资源引用。请先解除相关引用后再删除。"
     )
     return { data: undefined }
-  })
-
-  // Async generation - returns taskId immediately
-  app.post("/auth-profiles/:profileId/generate-validation-script", async (request, reply): Promise<ApiEnvelope<{ taskId: string }>> => {
-    const { profileId } = request.params as { profileId: string }
-    const { projectId, targetUrlId } = request.body as { projectId: string; targetUrlId?: string }
-    const taskId = store.startGenerateValidationScript(projectId, profileId, targetUrlId, getRequestLlmOwnerKey(request))
-    reply.code(202)
-    return { data: { taskId } }
-  })
-
-  // SSE stream for generation progress
-  app.get("/validation-tasks/:taskId/stream", async (request, reply) => {
-    const { taskId } = request.params as { taskId: string }
-
-    const task = store.getValidationTask(taskId)
-
-    return createSseStream({
-      streamName: "validation-task",
-      request,
-      reply,
-      initialData: task,
-      subscribe: (listener) => store.subscribeValidationTask(taskId, listener),
-      isDone: (nextTask) => nextTask.status !== "running",
-    })
-  })
-
-  // 登录状态重放检查（异步流式）：返回 taskId，前端订阅同一个 /validation-tasks/:id/stream
-  app.post("/auth-profiles/:profileId/check-login-status", async (request, reply): Promise<ApiEnvelope<{ taskId: string }>> => {
-    const { profileId } = request.params as { profileId: string }
-    const { projectId, targetUrlId } = request.body as { projectId: string; targetUrlId: string }
-    if (!targetUrlId) {
-      reply.code(400)
-      return { data: { taskId: "" } } as any
-    }
-    const taskId = store.startCheckLoginStatus(projectId, profileId, targetUrlId)
-    reply.code(202)
-    return { data: { taskId } }
   })
 
   // 手动覆盖 / 清除"登录后 URL"：override 与 auto 互不影响，下次刷新只覆盖 auto。

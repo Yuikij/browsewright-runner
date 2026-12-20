@@ -1,6 +1,6 @@
 import { t } from "../i18n/index.js"
 
-export type WorkspaceSection = "automations" | "dashboard" | "projects" | "cases" | "tasks" | "targetUrls" | "dataTables" | "knowledge" | "authProfiles" | "workbench" | "runs" | "outbox" | "llmConnections"
+export type WorkspaceSection = "automations" | "dashboard" | "projects" | "cases" | "tasks" | "targetUrls" | "dataTables" | "knowledge" | "authProfiles" | "workbench" | "runs" | "outbox" | "settings"
 
 const runtimeApiBase = typeof window === "undefined"
   ? undefined
@@ -16,5 +16,5 @@ export const defaultRecorderUrl = ""
 export const mainSections = ["automations", "runs", "outbox"] as const
 export const secondarySections: { label: string; sections: WorkspaceSection[] }[] = [
   { label: t("home.authoring"), sections: ["cases", "workbench", "tasks"] },
-  { label: t("home.resources"), sections: ["projects","targetUrls","authProfiles","dataTables","knowledge","dashboard","llmConnections"] },
+  { label: t("home.resources"), sections: ["projects","targetUrls","authProfiles","dataTables","knowledge","dashboard","settings"] },
 ]

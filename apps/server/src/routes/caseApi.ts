@@ -8,7 +8,7 @@ import {
   type TestCase,
 } from "@browsewright/shared"
 import { store } from "../store.js"
-import { agentGrant,actor, getRequestLlmOwnerKey } from "../auth.js"
+import { agentGrant, actor } from "../auth.js"
 
 const contractFieldTypes = ["string", "number", "integer", "boolean", "array", "object"] as const
 
@@ -229,22 +229,6 @@ export async function caseApiRoutes(app: FastifyInstance) {
     const body = contractSchema.parse(request.body)
     const contract: CaseContract = { ...body, updatedAt: new Date().toISOString() }
     return { data: await store.updateTestCaseContract(params.testCaseId, contract) }
-  })
-
-  // AI 生成契约草稿：基于已有脚本 + 用例目的，让 LLM 反推入参/响应。只返回草稿，由前端 review 后再 PUT 冻结。
-  app.post("/test-cases/:testCaseId/contract/generate", async (request, reply): Promise<ApiEnvelope<CaseContract> | undefined> => {
-    const params = z.object({ testCaseId: z.string() }).parse(request.params)
-    const testCase = await store.getTestCase(params.testCaseId)
-    if (!testCase) {
-      reply.code(404).send({ message: "用例不存在" })
-      return
-    }
-    const contract = await store.generateCaseContract({
-      projectId: testCase.projectId,
-      testCaseId: testCase.id,
-      llmOwnerKey: getRequestLlmOwnerKey(request),
-    })
-    return { data: contract }
   })
 
   // 开关：开启/关闭对外 API 暴露。

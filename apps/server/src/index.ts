@@ -1,10 +1,8 @@
 import { deliveryRoutes } from "./routes/delivery.js"
 import { automationRoutes } from "./routes/automations.js"
 import { modulesRoutes } from "./routes/modules.js"
-import { gitAuthRoutes } from "./routes/gitAuth.js"
 import { recorderRoutes } from "./routes/recorder.js"
-import { agentRoutes } from "./routes/agent.js"
-import { llmRoutes } from "./routes/llm.js"
+import { settingsRoutes } from "./routes/settings.js"
 import { runsRoutes } from "./routes/runs.js"
 import { outboxRoutes } from "./routes/outbox.js"
 import { tasksRoutes } from "./routes/tasks.js"
@@ -248,21 +246,9 @@ const metricsLines = (values: ReturnType<typeof store.getMetricsSnapshot>) => {
     "# HELP browsewright_task_runs_active_total Active task-run count.",
     "# TYPE browsewright_task_runs_active_total gauge",
     `browsewright_task_runs_active_total ${values.activeTaskRuns}`,
-    "# HELP browsewright_agents_active_total Active agent session count.",
-    "# TYPE browsewright_agents_active_total gauge",
-    `browsewright_agents_active_total ${values.activeAgents}`,
     "# HELP browsewright_recorders_active_total Active recorder session count.",
     "# TYPE browsewright_recorders_active_total gauge",
     `browsewright_recorders_active_total ${values.activeRecorders}`,
-    "# HELP browsewright_task_leases_active_total Active task lease count.",
-    "# TYPE browsewright_task_leases_active_total gauge",
-    `browsewright_task_leases_active_total ${values.activeLeases}`,
-    "# HELP browsewright_task_leases_recovering_total Recovering task lease count.",
-    "# TYPE browsewright_task_leases_recovering_total gauge",
-    `browsewright_task_leases_recovering_total ${values.recoveringLeases}`,
-    "# HELP browsewright_task_leases_expired_total Expired active task lease count.",
-    "# TYPE browsewright_task_leases_expired_total gauge",
-    `browsewright_task_leases_expired_total ${values.expiredActiveLeases}`,
     "# HELP process_resident_memory_bytes Resident set size in bytes.",
     "# TYPE process_resident_memory_bytes gauge",
     `process_resident_memory_bytes ${memory.rss}`,
@@ -314,10 +300,8 @@ await app.register(async (api) => {
   await api.register(tasksRoutes)
   await api.register(runsRoutes)
   await api.register(outboxRoutes)
-  await api.register(llmRoutes)
-  await api.register(agentRoutes)
+  await api.register(settingsRoutes)
   await api.register(recorderRoutes)
-  await api.register(gitAuthRoutes)
   await api.register(modulesRoutes)
   await api.register(authProfilesRoutes)
   await api.register(authLoginSandboxRoutes)

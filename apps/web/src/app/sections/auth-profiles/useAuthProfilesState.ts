@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { ExecutionRun, TargetUrl, TestCase, ValidationTask, AuthProfile } from "@browsewright/shared"
+import type { AuthProfile, ExecutionRun, TargetUrl } from "@browsewright/shared"
 import { apiRoutes, streamUrl } from "../../apiRoutes.js"
 import type { ReadyWorkspaceController } from "../../useWorkspaceController.js"
 
-export type DetailTab = "overview" | "script" | "timeline"
+export type DetailTab = "overview"
 
 export type ProfileFormState = {
   id?: string
@@ -11,11 +11,16 @@ export type ProfileFormState = {
   description: string
   sourceCaseId: string
   usePersistentProfile: boolean
-  /** 前置登录态：手动登录沙盒启动时先注入这些 profile 的 storageState。 */
   prerequisiteAuthProfileIds: string[]
 }
 
-export const emptyFormState = (): ProfileFormState => ({ name: "", description: "", sourceCaseId: "", usePersistentProfile: true, prerequisiteAuthProfileIds: [] })
+export const emptyFormState = (): ProfileFormState => ({
+  name: "",
+  description: "",
+  sourceCaseId: "",
+  usePersistentProfile: true,
+  prerequisiteAuthProfileIds: [],
+})
 
 export interface ActiveRefresh {
   profileId: string
@@ -31,9 +36,7 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
     allCases,
     authProfiles,
     saveAuthProfile,
-    generateValidationScript,
     refreshAuthProfiles,
-    checkLoginStatus,
     refreshAuthProfileState,
   } = controller
 
@@ -42,29 +45,21 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
 
   const [showForm, setShowForm] = useState(false)
   const [editingProfile, setEditingProfile] = useState<AuthProfile | null>(null)
-
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
-  const [detailTab, setDetailTab] = useState<DetailTab>("overview")
-
   const [activeTargetUrlId, setActiveTargetUrlId] = useState<string>("")
-  const [activeTask, setActiveTask] = useState<ValidationTask | null>(null)
-  const [copiedScript, setCopiedScript] = useState(false)
-  const eventSourceRef = useRef<EventSource | null>(null)
-
   const [activeRefresh, setActiveRefresh] = useState<ActiveRefresh | null>(null)
   const refreshEsRef = useRef<EventSource | null>(null)
 
-  useEffect(()=>{
-    const focus=controller.loginFocus
-    if(!focus||focus.projectId!==selectedProject.id)return
+  useEffect(() => {
+    const focus = controller.loginFocus
+    if (!focus || focus.projectId !== selectedProject.id) return
     setSelectedProfileId(focus.profileId)
-    setActiveTargetUrlId(focus.targetUrlId??"")
+    setActiveTargetUrlId(focus.targetUrlId ?? "")
     controller.setLoginFocus(null)
-  },[controller.loginFocus,selectedProject.id,controller.setLoginFocus])
+  }, [controller.loginFocus, selectedProject.id, controller.setLoginFocus])
 
   const [sandbox, setSandbox] = useState<{ authProfileId: string; targetUrlId: string; targetLabel: string } | null>(null)
 
-  // Computed state instead of useEffect fallback
   const effectiveProfileId = useMemo(() => {
     if (selectedProfileId && authProfiles.some((p) => p.id === selectedProfileId)) {
       return selectedProfileId
@@ -80,17 +75,8 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
   }, [targetUrls, activeTargetUrlId])
 
   useEffect(() => () => {
-    eventSourceRef.current?.close()
     refreshEsRef.current?.close()
   }, [])
-
-  useEffect(() => {
-    if (!activeTask || activeTask.status === "running") return
-    refreshAuthProfiles()
-    if (activeTask.kind === "generate" && activeTask.status === "completed") {
-      setDetailTab("script")
-    }
-  }, [activeTask?.status, activeTask?.kind, refreshAuthProfiles])
 
   useEffect(() => {
     const status = activeRefresh?.run?.status
@@ -112,33 +98,6 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
     const testCase = allCases.find((c) => c.id === selectedProfile.sourceCaseId)
     return testCase ? `${testCase.caseCode}${testCase.purpose ? ` · ${testCase.purpose}` : ""}` : selectedProfile.sourceCaseId
   }, [selectedProfile, allCases])
-
-  const subscribeTask = (taskId: string, profileId: string, kind: "generate" | "check") => {
-    const initial: ValidationTask = { id: taskId, profileId, kind, status: "running", steps: [] }
-    setActiveTask(initial)
-
-    eventSourceRef.current?.close()
-    const es = new EventSource(streamUrl(apiRoutes.validationTasks.stream(taskId)))
-    eventSourceRef.current = es
-    es.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data) as ValidationTask
-        setActiveTask(data)
-        if (data.status !== "running") es.close()
-      } catch {
-        // ignore
-      }
-    }
-    es.onerror = () => {
-      es.close()
-      setActiveTask((prev) => {
-        if (prev && prev.status === "running") {
-          return { ...prev, status: "error", error: "Connection to server lost." }
-        }
-        return prev
-      })
-    }
-  }
 
   const openCreateForm = () => {
     setEditingProfile(null)
@@ -192,39 +151,12 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
       es.close()
       setActiveRefresh((current) => {
         if (current && (!current.run || current.run.status === "queued" || current.run.status === "running")) {
-          // Fake a failed run to unblock UI
           return { ...current, run: { ...(current.run as any), status: "failed" } }
         }
         return current
       })
     }
   }
-
-  const handleGenerate = async (profile: AuthProfile, targetUrlId: string) => {
-    setDetailTab("timeline")
-    const taskId = await generateValidationScript(profile.id, targetUrlId)
-    if (!taskId) return
-    subscribeTask(taskId, profile.id, "generate")
-  }
-
-  const handleCheck = async (profile: AuthProfile, targetUrlId: string) => {
-    setDetailTab("timeline")
-    const taskId = await checkLoginStatus(profile.id, targetUrlId)
-    if (!taskId) return
-    subscribeTask(taskId, profile.id, "check")
-  }
-
-  const handleCopyScript = () => {
-    if (!selectedProfile?.validationScript) return
-    navigator.clipboard.writeText(selectedProfile.validationScript)
-    setCopiedScript(true)
-    setTimeout(() => setCopiedScript(false), 2000)
-  }
-
-  const isTaskForCurrent = Boolean(activeTask && selectedProfile && activeTask.profileId === selectedProfile.id)
-  const taskIsRunning = activeTask?.status === "running"
-  const generationInProgress = isTaskForCurrent && activeTask?.kind === "generate" && taskIsRunning
-  const checkInProgress = isTaskForCurrent && activeTask?.kind === "check" && taskIsRunning
 
   return {
     controller,
@@ -235,14 +167,8 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
     editingProfile,
     effectiveProfileId,
     setSelectedProfileId,
-    detailTab,
-    setDetailTab,
     effectiveTargetUrlId,
     setActiveTargetUrlId,
-    activeTask,
-    setActiveTask,
-    copiedScript,
-    setCopiedScript,
     activeRefresh,
     setActiveRefresh,
     sandbox,
@@ -253,12 +179,5 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
     openEditForm,
     handleSubmitForm,
     handleRefreshState,
-    handleGenerate,
-    handleCheck,
-    handleCopyScript,
-    isTaskForCurrent,
-    taskIsRunning,
-    generationInProgress,
-    checkInProgress,
   }
 }

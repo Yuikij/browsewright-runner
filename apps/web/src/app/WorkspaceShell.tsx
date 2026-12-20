@@ -28,8 +28,8 @@ const DataTablesSection = lazy(async () => ({
 }))
 const KnowledgeSection = lazy(async () => ({ default: (await import("./sections/KnowledgeSection")).KnowledgeSection }))
 const TasksSection = lazy(async () => ({ default: (await import("./sections/TasksSection")).TasksSection }))
-const LlmConnectionsSection = lazy(async () => ({
-  default: (await import("./sections/LlmConnectionsSection")).LlmConnectionsSection,
+const SettingsSection = lazy(async () => ({
+  default: (await import("./sections/SettingsSection")).SettingsSection,
 }))
 
 const sectionCopyFor = (section: string): { title: string; description: string } => ({
@@ -205,7 +205,7 @@ export function WorkspaceShell({ authSession, controller, onLogout }: WorkspaceS
                 {activeSection === "outbox" ? (
                   <OutboxSection key={controller.selectedProject.id} controller={controller} />
                 ) : null}
-                {activeSection === "llmConnections" ? <LlmConnectionsSection controller={controller} /> : null}
+                {activeSection === "settings" ? <SettingsSection /> : null}
               </Suspense>
             </FrontendErrorBoundary>
           </div>

@@ -30,7 +30,6 @@ export function CaseDetails(props: CaseDetailsProps) {
     projects,
     busy,
     startRun,
-    startDirectAgent,
     submitRunHumanInput,
     setActiveRun,
     setActiveTaskRunId,
@@ -108,19 +107,6 @@ export function CaseDetails(props: CaseDetailsProps) {
             <Play aria-hidden="true" size={15} className="text-sm"/>
             {t("cases.tempRun")}
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy || !quickRunTargetUrlId}
-            onClick={() => {
-              setActiveSection("workbench")
-              startDirectAgent(quickRunTargetUrlId)
-            }}
-            title={t("cases.directAgentTitle")}
-          >
-            <Bot aria-hidden="true" size={15} className="text-sm text-purple-500"/>
-            {t("cases.aiDirectRun")}
-          </Button>
         </div>
 
         {temporaryRun ? (
@@ -142,21 +128,6 @@ export function CaseDetails(props: CaseDetailsProps) {
               </div>
               <div className="flex items-center gap-2 flex-wrap justify-end">
                 <TaskControlBar kind="run" id={temporaryRun.id} status={temporaryRun.status} />
-                {temporaryRun.status === "failed" && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="text-primary border border-primary/30 hover:bg-primary/10 gap-1.5"
-                    disabled={busy}
-                    onClick={() => {
-                      controller.repairScriptRun(temporaryRun.id)
-                      setActiveSection("workbench")
-                    }}
-                  >
-                    <WandSparkles aria-hidden="true" size={15} className="text-sm"/>
-                    {t("cases.aiRepair")}
-                  </Button>
-                )}
                 <Button size="sm" variant="ghost" onClick={() => setActiveRun(null)}>
                   {t("cases.clearTempResult")}
                 </Button>

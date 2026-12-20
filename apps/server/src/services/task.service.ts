@@ -42,10 +42,11 @@ export class TaskService {
         }
       }
       const onFailure = item.onFailure === "continue" ? "continue" : undefined
+      const when = item.when === "always" ? "always" : undefined
       const stealth = typeof item.stealth === "boolean" ? item.stealth : undefined
       // 首个用例总是全新会话；仅在 index>0 且显式开启时保留续用标记。
       const continueSession = index > 0 && item.continueSession === true ? true : undefined
-      return { caseId, targetUrlId, onFailure, continueSession, stealth }
+      return { caseId, targetUrlId, onFailure, when, continueSession, stealth }
     })
   }
 
