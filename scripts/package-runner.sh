@@ -164,7 +164,7 @@ case "${1:-start}" in
 usage: browsewright-runner <command>
 
 commands:
-  mcp [--inspect|--operate|--propose|--published PROJECT_ID]   stdio business or management tools
+  mcp [--project|--workspace|--inspect|--operate|--propose|--published PROJECT_ID]   stdio workspace, management or business tools
   ops PROJECT_ID COMMAND [JSON]          local management CLI
   start          run the runner in the foreground
   status         show service status (launchd/systemd)
