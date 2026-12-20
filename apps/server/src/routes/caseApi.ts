@@ -249,13 +249,14 @@ export async function caseApiRoutes(app: FastifyInstance) {
   app.post("/test-cases/:testCaseId/invoke", async (request, reply): Promise<InvokeCaseResponse> => {
     const params = z.object({ testCaseId: z.string() }).parse(request.params)
     // 入参信封兼容两种写法，调用方可「无脑调」：
-    //   1) 包裹式：{ "params": { ... }, "targetUrlId"?: "..." }（前端测试表单 / MCP 走这条）
+    //   1) 包裹式：{ "params": { ... }, "url"?: "...", "authProfileId"?: "..." }（前端测试表单 / MCP 走这条）
     //   2) 扁平式：{ "<paramName>": ... }（Postman / curl 直接把入参铺在顶层最自然）
     // 历史只认包裹式，导致扁平 body 里的入参被静默丢弃、回落到 contract 的 default，用户传的值不生效。
     const body = z
       .object({
         params: z.record(z.string(), z.unknown()).optional(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
+        authProfileId: z.string().nullable().optional(),
       })
       .passthrough()
       .parse(request.body ?? {})
@@ -270,7 +271,7 @@ export async function caseApiRoutes(app: FastifyInstance) {
         store.delivery.event(grant.projectId,grant.id,"invoke",params.testCaseId)
       }else{
         const pinned=store.delivery.current(params.testCaseId)
-        if(!pinned || pinned.snapshot.root.projectId!==grant.projectId || body.targetUrlId!==undefined){
+        if(!pinned || pinned.snapshot.root.projectId!==grant.projectId || body.url!==undefined || body.authProfileId!==undefined){
           reply.code(403)
           return {ok:false,status:"forbidden"}
         }
@@ -281,7 +282,7 @@ export async function caseApiRoutes(app: FastifyInstance) {
     if (invokeParams === undefined) {
       const flat: Record<string, unknown> = {}
       for (const [key, value] of Object.entries(body)) {
-        if (key === "params" || key === "targetUrlId") continue
+        if (key === "params" || key === "url" || key === "authProfileId") continue
         flat[key] = value
       }
       if (Object.keys(flat).length > 0) invokeParams = flat
@@ -290,7 +291,7 @@ export async function caseApiRoutes(app: FastifyInstance) {
     try {
       const key=request.headers["idempotency-key"]
       if(key!==undefined&&(typeof key!=="string"||!/^[-a-zA-Z0-9._:]{1,150}$/.test(key)))throw Error("Invalid Idempotency-Key")
-      result = await store.invokeCase({ testCaseId: params.testCaseId, params: invokeParams, targetUrlId: body.targetUrlId,
+      result = await store.invokeCase({ testCaseId: params.testCaseId, params: invokeParams, url: body.url, authProfileId: body.authProfileId,
         retry:key?{actor:actor(request),key}:undefined })
     } catch (error) {
       reply.code(400)

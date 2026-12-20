@@ -16,14 +16,18 @@ export interface TestCase {
    */
   dependencyCaseIds: Identifier[]
   /**
-   * Optional AuthProfile ID required for this case to run.
+   * Optional default AuthProfile ID required for this case to run.
+   * Workflow steps can override this per step (pass null to run logged out).
    */
   authProfileId?: Identifier
   /**
-   * The TargetUrl ID that this case defaults to executing against.
-   * If not set, it will fallback to the project's default TargetUrl.
+   * Optional direct URL for this case (used when no step/run URL override or auth override applies).
    */
-  defaultTargetUrlId?: Identifier
+  url?: string
+  /**
+   * Whether this case defaults to stealth headed mode (real Chrome) when no authProfile overrides it.
+   */
+  needsStealth?: boolean
   /**
    * User-provided steps in plain text.
    */

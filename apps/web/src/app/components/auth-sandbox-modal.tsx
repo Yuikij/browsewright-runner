@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type {
   AuthLoginSandboxSession,
-  AuthProfileState,
+  AuthProfile,
   RecorderInteractionRequest,
   SaveAuthLoginSandboxResponse,
 } from "@browsewright/shared"
@@ -37,16 +37,14 @@ const NAMED_KEYS = new Set([
 type AuthSandboxModalProps = {
   projectId: string
   authProfileId: string
-  targetUrlId: string
   targetLabel: string
   onClose: () => void
-  onSaved: (state: AuthProfileState) => void
+  onSaved: (profile: AuthProfile) => void
 }
 
 export function AuthSandboxModal({
   projectId,
   authProfileId,
-  targetUrlId,
   targetLabel,
   onClose,
   onSaved,
@@ -74,7 +72,7 @@ export function AuthSandboxModal({
   // 改用跨执行存活的 ref 去重：创建请求只发一次；"已卸载"标志也放 ref 上——假卸载
   //（StrictMode cleanup）后 effect 立刻重跑会把它翻回 false，真卸载则保持 true。
   useEffect(() => {
-    const startKey = `${projectId}\u0000${authProfileId}\u0000${targetUrlId}`
+    const startKey = `${projectId}\u0000${authProfileId}`
     if (startKeyRef.current !== startKey) {
       startKeyRef.current = startKey
       startPromiseRef.current = null
@@ -82,7 +80,7 @@ export function AuthSandboxModal({
     startDisposedRef.current = false
     startPromiseRef.current ??= request<AuthLoginSandboxSession>(apiRoutes.authLoginSandbox.create(), {
       method: "POST",
-      body: JSON.stringify({ projectId, authProfileId, targetUrlId }),
+      body: JSON.stringify({ projectId, authProfileId }),
     })
     startPromiseRef.current
       .then((res) => {
@@ -101,7 +99,7 @@ export function AuthSandboxModal({
     return () => {
       startDisposedRef.current = true
     }
-  }, [projectId, authProfileId, targetUrlId])
+  }, [projectId, authProfileId])
 
   // 连 WS-JPEG 实时画面
   useEffect(() => {
@@ -305,7 +303,7 @@ export function AuthSandboxModal({
     try {
       const res = await request<SaveAuthLoginSandboxResponse>(apiRoutes.authLoginSandbox.save(id), { method: "POST" })
       savedRef.current = true
-      onSaved(res.data.state)
+      onSaved(res.data.profile)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))

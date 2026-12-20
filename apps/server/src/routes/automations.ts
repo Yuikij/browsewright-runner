@@ -54,7 +54,8 @@ const taskModeSchema = z.union([
 
 const stepSchema = z.object({
   caseId: z.string().min(1),
-  targetUrlId: z.string().optional(),
+  authProfileId: z.string().nullable().optional(),
+  url: z.string().optional(),
   onFailure: z.enum(["stop", "continue"]).optional(),
   when: z.enum(["on_success", "always"]).optional(),
   continueSession: z.boolean().optional(),
@@ -67,7 +68,8 @@ const upsertAutomationSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   code: z.string().optional(),
-  targetUrlId: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  needsStealth: z.boolean().optional(),
   authProfileId: z.string().nullable().optional(),
   contract: contractSchema.optional(),
   apiEnabled: z.boolean().optional(),
@@ -124,14 +126,16 @@ export async function automationRoutes(app: FastifyInstance) {
       const body = z
         .object({
           params: z.record(z.string(), z.unknown()).optional(),
-          targetUrlId: z.string().optional(),
+          url: z.string().optional(),
+          authProfileId: z.string().nullable().optional(),
           wait: z.boolean().optional(),
           timeoutSec: z.number().int().min(1).max(180).optional(),
         })
         .parse(request.body ?? {})
       const result = await store.runAutomation(request.params.projectId, request.params.id, {
         params: body.params,
-        targetUrlId: body.targetUrlId,
+        url: body.url,
+        authProfileId: body.authProfileId,
         wait: body.wait,
         timeoutMs: body.timeoutSec ? body.timeoutSec * 1000 : undefined,
       })
@@ -161,7 +165,6 @@ export async function automationRoutes(app: FastifyInstance) {
     const body = z
       .object({
         url: z.string().max(4000).optional(),
-        targetUrlId: z.string().max(160).optional(),
         authProfileId: z.string().max(160).optional(),
         code: z.string().max(64_000).optional(),
         selector: z.string().max(500).optional(),
@@ -203,7 +206,6 @@ export async function automationRoutes(app: FastifyInstance) {
         steps.push({
           runId: child.id,
           caseId: child.testCaseId,
-          targetUrlId: child.targetUrlId,
           status: child.status,
           phase: child.orchestrationPhase,
           failure: child.steps.find((step) => step.status === "failed")?.kind,
@@ -249,36 +251,6 @@ export async function automationRoutes(app: FastifyInstance) {
         return reply.code(404).send({ message: "Run not found" })
       }
       return { data: found }
-    },
-  )
-
-  app.patch<{ Params: { projectId: string; id: string } }>(
-    "/projects/:projectId/target-urls/:id",
-    async (request, reply) => {
-      const list = await store.listTargetUrls(request.params.projectId)
-      if (!list.some((item) => item.id === request.params.id)) {
-        return reply.code(404).send({ message: "Target URL not found" })
-      }
-      const body = z
-        .object({
-          label: z.string().optional(),
-          url: z.string().optional(),
-          needsStealth: z.boolean().optional(),
-        })
-        .parse(request.body ?? {})
-      return { data: await store.updateTargetUrl(request.params.id, body) }
-    },
-  )
-
-  app.delete<{ Params: { projectId: string; id: string } }>(
-    "/projects/:projectId/target-urls/:id",
-    async ({ params }, reply) => {
-      const list = await store.listTargetUrls(params.projectId)
-      if (!list.some((item) => item.id === params.id)) {
-        return reply.code(404).send({ message: "Target URL not found" })
-      }
-      await store.deleteTargetUrl(params.id)
-      return { data: true }
     },
   )
 

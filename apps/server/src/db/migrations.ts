@@ -31,8 +31,10 @@ const migrations: DatabaseMigration[] = [
     version: 3,
     name: "auth_profile_state_post_login_columns",
     run: (db) => {
-      ensureColumn(db, "auth_profile_states", "post_login_url_auto", "TEXT")
-      ensureColumn(db, "auth_profile_states", "post_login_url_override", "TEXT")
+      if (hasTable(db, "auth_profile_states")) {
+        ensureColumn(db, "auth_profile_states", "post_login_url_auto", "TEXT")
+        ensureColumn(db, "auth_profile_states", "post_login_url_override", "TEXT")
+      }
     },
   },
   {
@@ -60,7 +62,9 @@ const migrations: DatabaseMigration[] = [
     version: 6,
     name: "target_url_needs_stealth",
     run: (db) => {
-      ensureColumn(db, "target_urls", "needs_stealth", "INTEGER DEFAULT 0")
+      if (hasTable(db, "target_urls")) {
+        ensureColumn(db, "target_urls", "needs_stealth", "INTEGER DEFAULT 0")
+      }
     },
   },
   {
@@ -311,6 +315,246 @@ const migrations: DatabaseMigration[] = [
       for (const table of deadTables) {
         db.exec(`DROP TABLE IF EXISTS ${table};`)
       }
+    },
+  },
+  {
+    version: 16,
+    name: "flatten_auth_profiles_and_drop_target_urls",
+    run: (db) => {
+      type TargetMeta = { url: string; label: string; needsStealth: number; isPrimary: number }
+      type StateRow = {
+        auth_profile_id: string
+        target_url_id: string
+        storage_state_json: string | null
+        last_refreshed_at: string | null
+        post_login_url_auto: string | null
+        post_login_url_override: string | null
+        updated_at: string
+      }
+
+      const targetUrlById = new Map<string, TargetMeta>()
+      if (hasTable(db, "target_urls")) {
+        const hasStealthCol = hasColumn(db, "target_urls", "needs_stealth")
+        const hasPrimaryCol = hasColumn(db, "target_urls", "is_primary")
+        const rows = db.prepare("SELECT * FROM target_urls").all() as Array<Record<string, unknown>>
+        for (const r of rows) {
+          targetUrlById.set(String(r.id), {
+            url: typeof r.url === "string" ? r.url : "",
+            label: typeof r.label === "string" ? r.label : "",
+            needsStealth: hasStealthCol && Number(r.needs_stealth ?? 0) === 1 ? 1 : 0,
+            isPrimary: hasPrimaryCol && Number(r.is_primary ?? 0) === 1 ? 1 : 0,
+          })
+        }
+      }
+
+      const projectBaseUrlById = new Map<string, string>()
+      if (hasTable(db, "projects")) {
+        const rows = db.prepare("SELECT id, test_base_url FROM projects").all() as Array<{ id: string; test_base_url: string }>
+        for (const r of rows) projectBaseUrlById.set(r.id, r.test_base_url ?? "")
+      }
+
+      const statesByProfile = new Map<string, StateRow[]>()
+      if (hasTable(db, "auth_profile_states")) {
+        const hasAuto = hasColumn(db, "auth_profile_states", "post_login_url_auto")
+        const hasOverride = hasColumn(db, "auth_profile_states", "post_login_url_override")
+        const rows = db
+          .prepare("SELECT * FROM auth_profile_states ORDER BY (storage_state_json IS NULL) ASC, updated_at DESC")
+          .all() as Array<Record<string, unknown>>
+        for (const r of rows) {
+          const pid = String(r.auth_profile_id)
+          const list = statesByProfile.get(pid) ?? []
+          list.push({
+            auth_profile_id: pid,
+            target_url_id: String(r.target_url_id),
+            storage_state_json: typeof r.storage_state_json === "string" ? r.storage_state_json : null,
+            last_refreshed_at: typeof r.last_refreshed_at === "string" ? r.last_refreshed_at : null,
+            post_login_url_auto: hasAuto && typeof r.post_login_url_auto === "string" ? r.post_login_url_auto : null,
+            post_login_url_override:
+              hasOverride && typeof r.post_login_url_override === "string" ? r.post_login_url_override : null,
+            updated_at: typeof r.updated_at === "string" ? r.updated_at : new Date().toISOString(),
+          })
+          statesByProfile.set(pid, list)
+        }
+      }
+
+      const caseTargetByAuthProfile = new Map<string, Set<string>>()
+      const testCaseRows = hasTable(db, "test_cases")
+        ? (db.prepare("SELECT id, project_id, auth_profile_id, " + (hasColumn(db, "test_cases", "target_url_id") ? "target_url_id" : "NULL AS target_url_id") + " FROM test_cases").all() as Array<{
+            id: string
+            project_id: string
+            auth_profile_id: string | null
+            target_url_id: string | null
+          }>)
+        : []
+      for (const tc of testCaseRows) {
+        if (tc.auth_profile_id && tc.target_url_id) {
+          const set = caseTargetByAuthProfile.get(tc.auth_profile_id) ?? new Set<string>()
+          set.add(tc.target_url_id)
+          caseTargetByAuthProfile.set(tc.auth_profile_id, set)
+        }
+      }
+
+      // Drop auth_profile_states before rebuilding auth_profiles because its FK references auth_profiles(id).
+      if (hasTable(db, "auth_profile_states")) {
+        db.exec("DROP TABLE auth_profile_states;")
+      }
+      const migratedProfileUrl = new Map<string, string>()
+      if (hasTable(db, "auth_profiles")) {
+        const oldProfiles = db.prepare("SELECT * FROM auth_profiles").all() as Array<Record<string, unknown>>
+        db.exec(`
+          DROP TABLE IF EXISTS auth_profiles_v16;
+          CREATE TABLE auth_profiles_v16 (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT,
+            url TEXT NOT NULL DEFAULT '',
+            needs_stealth INTEGER NOT NULL DEFAULT 0,
+            source_case_id TEXT,
+            validation_script_id TEXT,
+            validation_script TEXT,
+            validation_script_generated_at TEXT,
+            storage_state_json TEXT,
+            last_refreshed_at TEXT,
+            post_login_url_auto TEXT,
+            post_login_url_override TEXT,
+            use_persistent_profile INTEGER NOT NULL DEFAULT 1,
+            prerequisite_auth_profile_ids TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+          );
+        `)
+        const insertProfile = db.prepare(`
+          INSERT INTO auth_profiles_v16 (
+            id, project_id, name, description, url, needs_stealth, source_case_id,
+            validation_script_id, validation_script, validation_script_generated_at,
+            storage_state_json, last_refreshed_at, post_login_url_auto, post_login_url_override,
+            use_persistent_profile, prerequisite_auth_profile_ids, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        for (const p of oldProfiles) {
+          const id = String(p.id)
+          const projectId = String(p.project_id)
+          const name = String(p.name ?? "")
+          const states = statesByProfile.get(id) ?? []
+          const referencedTargets = caseTargetByAuthProfile.get(id)
+          let chosen: StateRow | undefined
+          if (states.length === 1) {
+            chosen = states[0]
+          } else if (states.length > 1) {
+            const lowerName = name.trim().toLowerCase()
+            chosen =
+              states.find((s) => {
+                const label = (targetUrlById.get(s.target_url_id)?.label ?? "").trim().toLowerCase()
+                return label && lowerName && (label === lowerName || lowerName.includes(label) || label.includes(lowerName))
+              }) ??
+              states.find((s) => referencedTargets?.has(s.target_url_id)) ??
+              states[0]
+          }
+          const matchedTarget = chosen ? targetUrlById.get(chosen.target_url_id) : undefined
+          const existingUrl = typeof p.url === "string" ? p.url.trim() : ""
+          const url =
+            matchedTarget?.url?.trim() ||
+            chosen?.post_login_url_override?.trim() ||
+            chosen?.post_login_url_auto?.trim() ||
+            existingUrl ||
+            projectBaseUrlById.get(projectId)?.trim() ||
+            ""
+          const needsStealth =
+            matchedTarget?.needsStealth ??
+            (p.needs_stealth !== undefined && Number(p.needs_stealth) === 1 ? 1 : 0)
+          migratedProfileUrl.set(id, url)
+          insertProfile.run(
+            id,
+            projectId,
+            name,
+            typeof p.description === "string" ? p.description : null,
+            url,
+            needsStealth,
+            typeof p.source_case_id === "string" && p.source_case_id.trim() ? p.source_case_id : null,
+            typeof p.validation_script_id === "string" ? p.validation_script_id : null,
+            typeof p.validation_script === "string" ? p.validation_script : null,
+            typeof p.validation_script_generated_at === "string" ? p.validation_script_generated_at : null,
+            chosen?.storage_state_json ?? (typeof p.storage_state_json === "string" ? p.storage_state_json : null),
+            chosen?.last_refreshed_at ?? (typeof p.last_refreshed_at === "string" ? p.last_refreshed_at : null),
+            chosen?.post_login_url_auto ?? (typeof p.post_login_url_auto === "string" ? p.post_login_url_auto : null),
+            chosen?.post_login_url_override ??
+              (typeof p.post_login_url_override === "string" ? p.post_login_url_override : null),
+            p.use_persistent_profile === 0 ? 0 : 1,
+            typeof p.prerequisite_auth_profile_ids === "string" ? p.prerequisite_auth_profile_ids : null,
+            typeof p.created_at === "string" ? p.created_at : new Date().toISOString(),
+            typeof p.updated_at === "string" ? p.updated_at : new Date().toISOString(),
+          )
+        }
+        db.exec(`
+          DROP TABLE auth_profiles;
+          ALTER TABLE auth_profiles_v16 RENAME TO auth_profiles;
+          CREATE INDEX IF NOT EXISTS idx_auth_profiles_project_id ON auth_profiles(project_id);
+        `)
+      }
+
+      const migratedCaseDefaultUrl = new Map<string, string>()
+      if (hasTable(db, "test_cases")) {
+        ensureColumn(db, "test_cases", "url", "TEXT")
+        ensureColumn(db, "test_cases", "needs_stealth", "INTEGER NOT NULL DEFAULT 0")
+        const updateCase = db.prepare("UPDATE test_cases SET url = ?, needs_stealth = ? WHERE id = ?")
+        for (const tc of testCaseRows) {
+          const target = tc.target_url_id ? targetUrlById.get(tc.target_url_id) : undefined
+          if (target?.url) {
+            updateCase.run(target.url, target.needsStealth, tc.id)
+            migratedCaseDefaultUrl.set(tc.id, target.url)
+          } else if (tc.auth_profile_id && migratedProfileUrl.get(tc.auth_profile_id)) {
+            migratedCaseDefaultUrl.set(tc.id, migratedProfileUrl.get(tc.auth_profile_id)!)
+          }
+        }
+      }
+
+      if (hasTable(db, "tasks")) {
+        const taskRows = db.prepare("SELECT id, items_json FROM tasks").all() as Array<{ id: string; items_json: string | null }>
+        const updateTask = db.prepare("UPDATE tasks SET items_json = ? WHERE id = ?")
+        for (const tr of taskRows) {
+          if (!tr.items_json) continue
+          let items: Array<Record<string, unknown>>
+          try {
+            const parsed = JSON.parse(tr.items_json)
+            if (!Array.isArray(parsed)) continue
+            items = parsed as Array<Record<string, unknown>>
+          } catch {
+            continue
+          }
+          let changed = false
+          const nextItems = items.map((item) => {
+            if (!("targetUrlId" in item)) return item
+            changed = true
+            const { targetUrlId, ...rest } = item
+            const target = typeof targetUrlId === "string" ? targetUrlById.get(targetUrlId) : undefined
+            const caseId = typeof rest.caseId === "string" ? rest.caseId : ""
+            const defaultUrl = migratedCaseDefaultUrl.get(caseId) ?? ""
+            if (target?.url && (!defaultUrl || target.url !== defaultUrl) && !rest.url) {
+              return { ...rest, url: target.url }
+            }
+            return rest
+          })
+          if (changed) {
+            updateTask.run(JSON.stringify(nextItems), tr.id)
+          }
+        }
+      }
+
+      if (hasTable(db, "test_cases") && hasColumn(db, "test_cases", "target_url_id")) {
+        db.exec("ALTER TABLE test_cases DROP COLUMN target_url_id")
+      }
+      if (hasTable(db, "runs") && hasColumn(db, "runs", "target_url_id")) {
+        db.exec("ALTER TABLE runs DROP COLUMN target_url_id")
+      }
+      db.exec(`
+        DROP INDEX IF EXISTS idx_target_urls_project_id;
+        DROP INDEX IF EXISTS idx_target_urls_project_url;
+        DROP INDEX IF EXISTS idx_auth_profile_states_target_url;
+        DROP TABLE IF EXISTS auth_profile_states;
+        DROP TABLE IF EXISTS target_urls;
+      `)
     },
   },
 ]

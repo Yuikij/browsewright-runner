@@ -53,7 +53,6 @@ export const apiRoutes = {
     tasks: (projectId: string) => api(`${project(projectId)}/tasks`),
     activeTasks: (projectId: string) => api(`${project(projectId)}/active-tasks`),
     authProfiles: (projectId: string) => api(`${project(projectId)}/auth-profiles`),
-    targetUrls: (projectId: string) => api(`${project(projectId)}/target-urls`),
     dataTables: (projectId: string) => api(`${project(projectId)}/data-tables`),
     knowledgeTree: (projectId: string) => api(`${project(projectId)}/knowledge/tree`),
     knowledgeSearch: (projectId: string, q: string) => api(`${project(projectId)}/knowledge/search${qs({ q })}`),
@@ -138,12 +137,12 @@ export const apiRoutes = {
     remove: (profileId: string) => api(authProfile(profileId)),
     refreshState: (profileId: string) =>
       api(`${authProfile(profileId)}/refresh-state`),
-    setPostLoginUrl: (profileId: string, targetUrlId: string) =>
-      api(`${authProfile(profileId)}/states/${enc(targetUrlId)}/post-login-url`),
+    setPostLoginUrl: (profileId: string) =>
+      api(`${authProfile(profileId)}/post-login-url`),
     importState: (profileId: string) =>
-      api(`${authProfile(profileId)}/states/import`),
+      api(`${authProfile(profileId)}/import`),
     importStateCdp: (profileId: string) =>
-      api(`${authProfile(profileId)}/states/import-cdp`),
+      api(`${authProfile(profileId)}/import-cdp`),
   },
 
   authLoginSandbox: {
@@ -157,11 +156,6 @@ export const apiRoutes = {
 
   modules: {
     remove: (id: string) => api(moduleId(id)),
-  },
-
-  targetUrls: {
-    update: (id: string) => api(`/target-urls/${enc(id)}`),
-    remove: (id: string) => api(`/target-urls/${enc(id)}`),
   },
 
   dataTables: {

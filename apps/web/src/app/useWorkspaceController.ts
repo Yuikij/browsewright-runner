@@ -15,7 +15,7 @@ import { emptyCaseForm, emptyProjectForm, emptyTaskForm } from "./workspaceForms
 
 export function useWorkspaceController() {
   const [activeSection, setActiveSection] = useState<WorkspaceSection>(() => parseHash().section)
-  const [loginFocus, setLoginFocus] = useState<{ projectId: string; profileId: string; targetUrlId?: string } | null>(null)
+  const [loginFocus, setLoginFocus] = useState<{ projectId: string; profileId: string } | null>(null)
   const [initialized, setInitialized] = useState(false)
   const [activeTaskRunId, setActiveTaskRunId] = useState<string | null>(null)
   const [activeRecorderSessionId, setActiveRecorderSessionId] = useState<string | null>(null)
@@ -25,10 +25,6 @@ export function useWorkspaceController() {
   const [error, setError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [lastTargetUrlId, setLastTargetUrlId] = useState(() => {
-    if (typeof window === "undefined") return ""
-    return localStorage.getItem("browsewright_last_target_url_id") || ""
-  })
   const [projectForm, setProjectForm] = useState<UpsertProjectRequest>(emptyProjectForm)
   const [taskForm, setTaskForm] = useState<Omit<UpsertTaskRequest, "projectId">>(emptyTaskForm)
   const [caseForm, setCaseForm] = useState<Omit<UpsertTestCaseRequest, "projectId">>(emptyCaseForm)
@@ -106,7 +102,7 @@ export function useWorkspaceController() {
   const activeRecorderSession = useMemo(() => recorderSessions.find((item) => item.id === activeRecorderSessionId) ?? null, [recorderSessions, activeRecorderSessionId])
 
   useWorkspaceEffects({
-    selectedProject, lastTargetUrlId, setLastTargetUrlId, selectedTask,
+    selectedProject, selectedTask,
     taskForm, setTaskForm, selectedCase, caseForm, setCaseForm,
     activeRun, setActiveRun, setWorkbenchVerificationRunId, projectRuns,
     loadRun, selectedProjectId, loadProjectResources, refreshLoaders,
@@ -128,7 +124,6 @@ export function useWorkspaceController() {
     projectForm,
     taskForm,
     caseForm,
-    lastTargetUrlId,
     setBusy,
     setError,
     setSuccessMessage,
@@ -189,8 +184,6 @@ export function useWorkspaceController() {
     projectForm,
     taskForm,
     caseForm,
-    lastTargetUrlId,
-    setLastTargetUrlId,
     selectedProject,
     selectedTask,
     selectedCase,

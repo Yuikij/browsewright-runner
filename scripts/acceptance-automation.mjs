@@ -237,9 +237,35 @@ try {
   }
   const sdk = await call(wsClient, "bw_sdk")
   assert(sdk.dts.includes("declare const bw:") && sdk.dts.includes("step<T>") && sdk.dts.includes("vision:"))
-  const urlList = await call(wsClient, "bw_config", { target: "target_urls", action: "list" })
-  assert(Array.isArray(urlList.targetUrls) && urlList.targetUrls.length >= 1)
-  const probeOpen = await call(wsClient, "bw_playwright", { targetUrlId: urlList.targetUrls[0].id })
+  const urlA = base + "/demo/orders.html?env=a"
+  const urlB = base + "/demo/orders.html?env=b"
+  const envA = (await call(wsClient, "bw_config", {
+    target: "auth_profiles",
+    action: "upsert",
+    name: "env_a",
+    url: urlA,
+  })).authProfile
+  const envB = (await call(wsClient, "bw_config", {
+    target: "auth_profiles",
+    action: "upsert",
+    name: "env_b",
+    url: urlB,
+  })).authProfile
+  await api("auth-profiles/" + envA.id + "/import", {
+    projectId,
+    storageStateJson: JSON.stringify({
+      cookies: [{ name: "env", value: "a", domain: "127.0.0.1", path: "/" }],
+      origins: [],
+    }),
+  })
+  await api("auth-profiles/" + envB.id + "/import", {
+    projectId,
+    storageStateJson: JSON.stringify({
+      cookies: [{ name: "env", value: "b", domain: "127.0.0.1", path: "/" }],
+      origins: [],
+    }),
+  })
+  const probeOpen = await call(wsClient, "bw_playwright", { url: base + "/demo/orders.html" })
   assert.equal(probeOpen.ok, true)
   assert.equal(probeOpen.active, true)
   assert(
@@ -261,14 +287,36 @@ try {
   assert.equal(probeClose.ok, true)
   assert.equal(probeClose.closed, true)
   console.log("PASS bw_playwright thin bridge open/snapshot, session reuse, raw code eval, and close")
-  const tempUrl = (await call(wsClient, "bw_config", {
-    target: "target_urls",
-    action: "upsert",
-    label: "MCP Temp URL",
-    url: "https://example.invalid/mcp-temp",
-  })).targetUrl
   const authMeta = await call(wsClient, "bw_config", { target: "auth_profiles", action: "list" })
   assert(!JSON.stringify(authMeta).includes("storageStateJson"))
+  assert(authMeta.authProfiles.length >= 2)
+  // Verify per-step authProfileId override automatically switches bw.baseUrl
+  const envCase = await call(wsClient, "bw_save", {
+    kind: "script",
+    name: "env_switch_echo",
+    authProfileId: envA.id,
+    code: `bw.result.setAll({ baseUrl: bw.baseUrl })`,
+  })
+  const envWorkflow = await call(wsClient, "bw_save", {
+    kind: "workflow",
+    name: "env_switch_wf",
+    steps: [
+      { caseId: envCase.id },
+      { caseId: envCase.id, authProfileId: envB.id },
+    ],
+  })
+  const envWfRun = await call(wsClient, "bw_run", { id: envWorkflow.id, wait: true, timeoutSec: 90 })
+  assert.equal(envWfRun.status, "passed")
+  assert.equal(envWfRun.passedCount, 2)
+  const envRun1 = await api("runs/" + envWfRun.childRunIds[0])
+  const envRun2 = await api("runs/" + envWfRun.childRunIds[1])
+  assert.equal(envRun1.apiResult.baseUrl, urlA)
+  assert.equal(envRun2.apiResult.baseUrl, urlB)
+  await call(wsClient, "bw_delete", { id: envWorkflow.id })
+  await call(wsClient, "bw_delete", { id: envCase.id })
+  await call(wsClient, "bw_config", { target: "auth_profiles", action: "delete", id: envA.id })
+  await call(wsClient, "bw_config", { target: "auth_profiles", action: "delete", id: envB.id })
+  console.log("PASS 1:1 authProfile CRUD and workflow per-step authProfileId override auto-switches bw.baseUrl")
   const visGet = await call(wsClient, "bw_config", { target: "vision", action: "get" })
   assert.equal(visGet.vision.provider, "disabled")
   const savedAuto = await call(wsClient, "bw_save", {
@@ -328,7 +376,6 @@ try {
     }
   }
   await call(wsClient, "bw_delete", { id: savedAuto.id })
-  await call(wsClient, "bw_config", { target: "target_urls", action: "delete", id: tempUrl.id })
   console.log("PASS 1-connection --project MCP full loop (bw_sdk/save/run/runs/schedule/config/release + demo_orders)")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)
@@ -492,7 +539,8 @@ try {
   assert.equal((await scoped(op, "auth/session")).status, 403)
   assert.equal((await scoped(business, project + "/automations")).status, 403)
   assert.equal((await scoped(business, "test-cases/other/invoke", { params: {} })).status, 403)
-  assert.equal((await scoped(business, "test-cases/" + caseId + "/invoke", { targetUrlId: "other" })).status, 403)
+  assert.equal((await scoped(business, "test-cases/" + caseId + "/invoke", { url: "https://evil.invalid" })).status, 403)
+  assert.equal((await scoped(business, "test-cases/" + caseId + "/invoke", { authProfileId: "other" })).status, 403)
   assert.equal((await scoped(wsGrant, project + "/automations")).status, 200)
   assert.equal((await scoped(wsGrant, "projects/other/automations")).status, 403)
   assert.equal((await scoped(wsGrant, project + "/access")).status, 403)

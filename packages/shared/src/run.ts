@@ -112,7 +112,6 @@ export interface ExecutionRun {
   logs: string[]
   steps: ExecutionStep[]
   artifacts: RunArtifact[]
-  targetUrlId?: Identifier
   testBaseUrl: string
   orchestrationPhase?: RunPhase
   currentPreconditionCaseId?: Identifier
@@ -133,8 +132,7 @@ export interface TaskRun {
   projectId: Identifier
   taskId: Identifier
   status: TaskRunStatus
-  /** 任务级默认 URL（展示用）；每个子 run 实际使用各自 TaskItem 的 targetUrlId。 */
-  targetUrlId?: Identifier
+  /** 任务级默认 URL（展示用）；每个子 run 按各自 TaskItem 的 authProfileId / url 解析。 */
   testBaseUrl: string
   totalCount: number
   queuedCount: number

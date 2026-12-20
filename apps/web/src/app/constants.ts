@@ -3,7 +3,6 @@ export type WorkspaceSection =
   | "projects"
   | "cases"
   | "tasks"
-  | "targetUrls"
   | "dataTables"
   | "knowledge"
   | "authProfiles"
@@ -57,13 +56,9 @@ export const navGroups: readonly NavGroup[] = [
   },
   {
     id: "connections",
-    labelKey: "nav.connections",
+    labelKey: "nav.authProfiles",
     defaultSection: "authProfiles",
-    sections: ["authProfiles", "targetUrls"],
-    tabs: [
-      { section: "authProfiles", labelKey: "nav.authProfiles" },
-      { section: "targetUrls", labelKey: "nav.targetUrls" },
-    ],
+    sections: ["authProfiles"],
   },
   {
     id: "storage",

@@ -40,7 +40,6 @@ import {
   type UpsertModuleRequest,
   type UpsertProjectRequest,
   type UpsertScheduleTriggerRequest,
-  type UpsertTargetUrlRequest,
   type UpsertTaskRequest,
   type UpsertTestCaseRequest,
   type TestCase,
@@ -195,7 +194,7 @@ class PersistentStore {
   runAutomation(
     projectId: string,
     id: string,
-    opts?: { params?: Record<string, unknown>; targetUrlId?: string; wait?: boolean; timeoutMs?: number },
+    opts?: { params?: Record<string, unknown>; url?: string; authProfileId?: string | null; wait?: boolean; timeoutMs?: number },
   ) {
     return this.automationService.runAutomation(projectId, id, opts)
   }
@@ -222,50 +221,42 @@ class PersistentStore {
   async saveAuthProfile(input: UpsertAuthProfileRequest) { return this.projectService.saveAuthProfile(input) }
   async deleteAuthProfile(profileId: string) { return this.db.deleteAuthProfile(profileId) }
 
-  async setAuthProfileStatePostLoginUrl(profileId: string, targetUrlId: string, overrideUrl: string | null) {
+  async setAuthProfilePostLoginUrl(profileId: string, overrideUrl: string | null) {
     const profile = this.db.getAuthProfile(profileId)
-    if (!profile) throw new Error("Auth profile not found")
-    const targetUrl = this.db.getTargetUrl(targetUrlId)
-    if (!targetUrl || targetUrl.projectId !== profile.projectId) {
-      throw new Error("目标 URL 不存在或不属于该项目，请刷新页面后重试。")
-    }
+    if (!profile) throw Object.assign(new Error("Auth profile not found"), { statusCode: 404 })
     const trimmed = overrideUrl?.trim()
-    return this.db.setAuthProfileStatePostLoginUrlOverride(profileId, targetUrlId, trimmed ? trimmed : null)
+    return this.db.setAuthProfilePostLoginUrlOverride(profileId, trimmed ? trimmed : null)
   }
 
   async importAuthProfileState(
     profileId: string,
-    input: { projectId: string; targetUrlId?: string; storageStateJson: string; postLoginUrl?: string },
+    input: { projectId: string; storageStateJson: string; url?: string; postLoginUrl?: string },
   ) {
     const profile = this.db.getAuthProfile(profileId)
-    if (!profile) throw new Error("Auth profile not found")
+    if (!profile) throw Object.assign(new Error("Auth profile not found"), { statusCode: 404 })
     if (profile.projectId !== input.projectId) {
-      throw new Error("登录态配置不属于该项目，请刷新页面后重试。")
-    }
-    const resolved = this.db.resolveTargetUrl(input.projectId, input.targetUrlId)
-    if (!resolved?.id) {
-      throw new Error("无法解析目标 URL：请先在项目设置中配置主域名或选择有效的 TargetUrl。")
+      throw Object.assign(new Error("登录态配置不属于该项目，请刷新页面后重试。"), { statusCode: 403 })
     }
 
     let parsed: { cookies?: unknown[]; origins?: unknown[] }
     try {
       parsed = JSON.parse(input.storageStateJson)
     } catch {
-      throw new Error("storageStateJson 不是合法的 JSON。")
+      throw Object.assign(new Error("storageStateJson 不是合法的 JSON。"), { statusCode: 400 })
     }
     if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.cookies)) {
-      throw new Error("storageState 缺少 cookies 数组：请确认导出的是 Playwright 兼容格式。")
+      throw Object.assign(new Error("storageState 缺少 cookies 数组：请确认导出的是 Playwright 兼容格式。"), { statusCode: 400 })
     }
     if (parsed.cookies.length === 0 && (!Array.isArray(parsed.origins) || parsed.origins.length === 0)) {
-      throw new Error("storageState 为空（没有任何 cookie / localStorage），请在已登录的页面重新采集。")
+      throw Object.assign(new Error("storageState 为空（没有任何 cookie / localStorage），请在已登录的页面重新采集。"), { statusCode: 400 })
     }
 
     const postLoginUrl = input.postLoginUrl?.trim()
-    const savedState = this.db.upsertAuthProfileState(
+    const saved = this.db.upsertAuthProfileState(
       profileId,
-      resolved.id,
       input.storageStateJson,
       postLoginUrl ? postLoginUrl : null,
+      input.url?.trim() || postLoginUrl || undefined,
     )
     if (profile.usePersistentProfile !== false) {
       await this.playwrightBridge.releaseForAuthProfile(profileId)
@@ -273,86 +264,61 @@ class PersistentStore {
       await mkdir(profileDir, { recursive: true })
       await writeFile(join(profileDir, ".reseed-storage-state"), now(), "utf8").catch(() => undefined)
     }
-    return savedState
+    return saved
   }
 
   async importAuthProfileStateFromCdp(
     profileId: string,
-    input: { projectId: string; targetUrlId?: string; cdpUrl?: string; domains?: string[]; postLoginUrl?: string },
+    input: { projectId: string; cdpUrl?: string; domains?: string[]; url?: string; postLoginUrl?: string },
   ) {
     const profile = this.db.getAuthProfile(profileId)
     if (!profile) throw Object.assign(new Error("Auth profile not found"), { statusCode: 404 })
     if (profile.projectId !== input.projectId) {
       throw Object.assign(new Error("登录态配置不属于该项目，请刷新页面后重试。"), { statusCode: 403 })
     }
-    const resolved = this.db.resolveTargetUrl(input.projectId, input.targetUrlId)
-    if (!resolved?.id) {
-      throw Object.assign(new Error("无法解析目标 URL：请先在项目设置中配置主域名或选择有效的 TargetUrl。"), {
+    const project = this.db.getProject(input.projectId)
+    const targetUrl =
+      input.url?.trim() ||
+      profile.url?.trim() ||
+      profile.postLoginUrl?.trim() ||
+      project?.testBaseUrl?.trim() ||
+      ""
+    if (!targetUrl && (!input.domains || input.domains.length === 0)) {
+      throw Object.assign(new Error("无法确定要采集的域名：请先给该登录态配置 URL，或传入 domains/url。"), {
         statusCode: 400,
       })
     }
     const captured = await captureStorageStateFromCdp({
       cdpUrl: input.cdpUrl?.trim() || "http://127.0.0.1:9222",
-      targetUrl: resolved.url,
+      targetUrl: targetUrl || `https://${input.domains![0]}`,
       domains: input.domains,
     })
-    const state = await this.importAuthProfileState(profileId, {
+    const updated = await this.importAuthProfileState(profileId, {
       projectId: input.projectId,
-      targetUrlId: resolved.id,
       storageStateJson: captured.storageStateJson,
+      url: input.url?.trim() || undefined,
       postLoginUrl: input.postLoginUrl ?? captured.postLoginUrl,
     })
     return {
-      state,
-      targetUrlId: resolved.id,
+      profile: updated,
       cookieCount: captured.cookieCount,
       originCount: captured.originCount,
       domains: captured.domains,
-      postLoginUrl: state.postLoginUrlOverride ?? state.postLoginUrlAuto,
+      postLoginUrl: updated.postLoginUrlOverride ?? updated.postLoginUrlAuto ?? updated.url,
     }
   }
 
-  async startRefreshAuthProfileState(profileId: string, targetUrlId: string) {
+  async startRefreshAuthProfileState(profileId: string) {
     const profile = this.db.getAuthProfile(profileId)
-    if (!profile) throw new Error("Auth profile not found")
-    const targetUrl = this.db.getTargetUrl(targetUrlId)
-    if (!targetUrl || targetUrl.projectId !== profile.projectId) {
-      throw new Error("目标 URL 不存在或不属于该项目，请刷新页面后重试。")
+    if (!profile) throw Object.assign(new Error("Auth profile not found"), { statusCode: 404 })
+    if (!profile.sourceCaseId) {
+      throw Object.assign(new Error(`登录态「${profile.name}」未配置登录脚本，请直接使用 Chrome (CDP) 或手动登录采集。`), {
+        statusCode: 400,
+      })
     }
-    const run = await this.runService.runSourceCaseForAuth(profile.id, targetUrl.id)
-    return { runId: run.id, targetUrlId: targetUrl.id, testBaseUrl: targetUrl.url }
+    const run = await this.runService.runSourceCaseForAuth(profile.id)
+    return { runId: run.id, testBaseUrl: run.testBaseUrl }
   }
-
-  // -- TargetUrl --
-  async listTargetUrls(projectId: string) { return this.db.listTargetUrls(projectId) }
-  async createTargetUrl(input: UpsertTargetUrlRequest) {
-    if (!input.label?.trim() || !input.url?.trim()) throw new Error("label 和 url 都不能为空")
-    const url = input.url.trim()
-    const existing = this.db.findTargetUrlByUrl(input.projectId, url)
-    if (existing) throw new Error("该项目下已存在同样的 URL")
-    return this.db.createTargetUrl({
-      id: `target-url-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      projectId: input.projectId,
-      label: input.label.trim(),
-      url,
-      needsStealth: input.needsStealth,
-    })
-  }
-  async updateTargetUrl(id: string, patch: { label?: string; url?: string; needsStealth?: boolean }) {
-    const cleaned: { label?: string; url?: string; needsStealth?: boolean } = {}
-    if (patch.label !== undefined) cleaned.label = patch.label.trim()
-    if (patch.url !== undefined) cleaned.url = patch.url.trim()
-    if (patch.needsStealth !== undefined) cleaned.needsStealth = patch.needsStealth
-    if (cleaned.url) {
-      const existing = this.db.getTargetUrl(id)
-      if (existing) {
-        const dup = this.db.findTargetUrlByUrl(existing.projectId, cleaned.url)
-        if (dup && dup.id !== id) throw new Error("该项目下已存在同样的 URL")
-      }
-    }
-    return this.db.updateTargetUrl(id, cleaned)
-  }
-  async deleteTargetUrl(id: string) { return this.db.deleteTargetUrl(id) }
 
   // -- DataTable --
   async listDataTables(projectId: string) { return this.db.listDataTables(projectId) }
@@ -409,7 +375,7 @@ class PersistentStore {
     if (!testCase) throw new Error("用例不存在或已被删除。")
     return this.db.setTestCaseApiIntended(testCaseId, intended)
   }
-  async invokeCase(input: { testCaseId: string; params?: Record<string, unknown>; targetUrlId?: string; retry?: { actor: string; key: string } }) {
+  async invokeCase(input: { testCaseId: string; params?: Record<string, unknown>; url?: string; authProfileId?: string | null; retry?: { actor: string; key: string } }) {
     return this.runService.invokeCase(input)
   }
 

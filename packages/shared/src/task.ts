@@ -36,11 +36,18 @@ export interface Task {
   updatedAt: string
 }
 
-/** 任务编排中的一项：一条用例 + 该用例本次执行使用的初始 URL（缺省回落项目主域名）。 */
+/** 任务编排中的一项：一条用例 + 可选登录态覆盖（切登录态自动联动其 URL）与可选 URL 覆盖。 */
 export interface TaskItem {
   caseId: Identifier
-  /** 该用例的初始 URL（必须为项目下 TargetUrl 的 id）；省略则使用项目主域名。 */
-  targetUrlId?: Identifier
+  /**
+   * 本步骤使用的登录态覆盖：
+   * - `undefined`（默认）：继承脚本自身的 authProfileId；
+   * - `null`：显式不使用登录态；
+   * - `"auth_..."`：使用指定登录态，若未显式填 `url`，bw.baseUrl 自动切到该登录态的 url。
+   */
+  authProfileId?: Identifier | null
+  /** 可选 URL 覆盖（最高优先级，仅在本步骤需要指定与登录态/脚本不同的地址时填写）。 */
+  url?: string
   /** 该用例失败后的编排行为：stop=终止后续普通步骤；continue=记录失败但继续执行后续步骤。默认 stop。 */
   onFailure?: TaskItemFailurePolicy
   /**
@@ -57,8 +64,8 @@ export interface TaskItem {
   continueSession?: boolean
   /**
    * 本用例是否使用反检测有头模式（真实 Chrome）的覆盖开关：
-   * - `undefined`（默认）：继承所用 TargetUrl 的 needsStealth；
-   * - `true` / `false`：忽略站点默认，强制开 / 关（演示等特殊场景灵活配置）。
+   * - `undefined`（默认）：继承所用登录态/脚本的 needsStealth；
+   * - `true` / `false`：强制开 / 关。
    * 最终仍受 STEALTH_REPLAY / STEALTH_ALWAYS 环境变量钳制。
    */
   stealth?: boolean

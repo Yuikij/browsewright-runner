@@ -145,7 +145,6 @@ export class RecorderService {
       projectId: request.projectId,
       testCaseId: request.testCaseId,
       status: "starting",
-      targetUrlId: request.targetUrlId,
       testBaseUrl,
       currentViewport: "",
       actions: [],
@@ -237,12 +236,12 @@ export class RecorderService {
       throw new Error("Project or test case not found")
     }
 
-    const resolved = this.db.resolveTargetUrl(request.projectId, request.targetUrlId)
-    if (!resolved) {
-      throw new Error("无法解析目标 URL：请先在项目设置中配置主域名或选择有效的 TargetUrl。")
+    const startUrl = request.url?.trim() || testCase.url?.trim() || project.testBaseUrl?.trim() || ""
+    if (!startUrl) {
+      throw new Error("无法解析目标 URL：请先在脚本或工作区设置中填写 URL。")
     }
 
-    const session = this.createRecorderSession({ ...request, targetUrlId: resolved.id }, resolved.url)
+    const session = this.createRecorderSession(request, startUrl)
     this.persistAndNotifyRecorder(session)
 
     const { chromium, localNetworkAccessArgs, performanceArgs } = await import("../browser.js")
@@ -270,7 +269,7 @@ export class RecorderService {
     this.lastActivityAt.set(session.id, Date.now())
 
     await fs.mkdir(join(artifactsDir, session.id), { recursive: true })
-    await page.goto(resolved.url, { waitUntil: "domcontentloaded" })
+    await page.goto(startUrl, { waitUntil: "domcontentloaded" })
     session.status = "running"
     session.currentUrl = page.url()
     session.pageTitle = await page.title()
@@ -450,7 +449,7 @@ export class RecorderService {
           projectId: session.projectId,
           testCaseId: session.testCaseId,
           scriptId: savedScript.id,
-          targetUrlId: session.targetUrlId,
+          url: session.testBaseUrl,
         })
       }
     }

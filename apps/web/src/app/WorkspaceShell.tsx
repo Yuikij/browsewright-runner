@@ -19,9 +19,6 @@ const OutboxSection = lazy(async () => ({ default: (await import("./sections/Out
 const AuthProfilesSection = lazy(async () => ({
   default: (await import("./sections/auth-profiles")).AuthProfilesSection,
 }))
-const TargetUrlsSection = lazy(async () => ({
-  default: (await import("./sections/TargetUrlsSection")).TargetUrlsSection,
-}))
 const DataTablesSection = lazy(async () => ({
   default: (await import("./sections/DataTablesSection")).DataTablesSection,
 }))
@@ -222,7 +219,6 @@ export function WorkspaceShell({ authSession, controller, onLogout }: WorkspaceS
                 {activeSection === "projects" ? <ProjectsSection controller={controller} /> : null}
                 {activeSection === "cases" ? <CasesSection controller={controller} /> : null}
                 {activeSection === "tasks" ? <TasksSection controller={controller} /> : null}
-                {activeSection === "targetUrls" ? <TargetUrlsSection controller={controller} /> : null}
                 {activeSection === "dataTables" ? <DataTablesSection controller={controller} /> : null}
                 {activeSection === "knowledge" ? <KnowledgeSection controller={controller} /> : null}
                 {activeSection === "authProfiles" ? <AuthProfilesSection controller={controller} /> : null}

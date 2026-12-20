@@ -61,7 +61,7 @@ export function FailureDetails({
                 <button
                   className="text-primary hover:underline"
                   onClick={() => {
-                    c.setLoginFocus({ projectId: project, profileId: profile, targetUrlId: step.targetUrlId })
+                    c.setLoginFocus({ projectId: project, profileId: profile })
                     c.setActiveSection("authProfiles")
                   }}
                 >

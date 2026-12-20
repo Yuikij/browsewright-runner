@@ -51,7 +51,8 @@ const select = (c: TestCase) => ({
   dependencyCaseIds: c.dependencyCaseIds,
   contract: c.contract,
   authProfileId: c.authProfileId,
-  defaultTargetUrlId: c.defaultTargetUrlId,
+  url: c.url,
+  needsStealth: c.needsStealth,
 })
 type Item = ReturnType<typeof select>
 type Snapshot = { root: Item; dependencies: Item[] }
@@ -123,7 +124,8 @@ export class Delivery {
       ...c,
       ...root,
       contract: root.contract,
-      defaultTargetUrlId: root.defaultTargetUrlId,
+      url: root.url,
+      needsStealth: root.needsStealth,
       authProfileId: root.authProfileId,
     }
   }
@@ -134,7 +136,8 @@ export class Delivery {
       ...this.requireCase(release.snapshot.root.projectId, id),
       ...item,
       authProfileId: item.authProfileId,
-      defaultTargetUrlId: item.defaultTargetUrlId,
+      url: item.url,
+      needsStealth: item.needsStealth,
     }
   }
   invocation(scope: string, key: string, caseId: string, payload: unknown) {

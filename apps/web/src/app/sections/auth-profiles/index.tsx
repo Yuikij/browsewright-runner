@@ -87,24 +87,20 @@ export function AuthProfilesSection({ controller }: AuthProfilesSectionProps) {
               <AuthProfileOverview
                 profile={state.selectedProfile}
                 caseLabel={state.caseLabel}
-                targetUrls={state.targetUrls}
                 onDelete={() => deleteAuthProfile(state.selectedProfile!.id)}
                 onEdit={() => state.openEditForm(state.selectedProfile!)}
-                onRefreshState={(targetUrlId) => state.handleRefreshState(state.selectedProfile!, targetUrlId)}
-                onSetPostLoginUrl={(targetUrlId, value) =>
-                  setAuthProfilePostLoginUrl(state.selectedProfile!.id, targetUrlId, value)
+                onRefreshState={() => state.handleRefreshState(state.selectedProfile!)}
+                onSetPostLoginUrl={(value) => setAuthProfilePostLoginUrl(state.selectedProfile!.id, value)}
+                onOpenSandbox={(targetLabel) =>
+                  state.setSandbox({ authProfileId: state.selectedProfile!.id, targetLabel })
                 }
-                onOpenSandbox={(targetUrlId, targetLabel) =>
-                  state.setSandbox({ authProfileId: state.selectedProfile!.id, targetUrlId, targetLabel })
-                }
-                onImportCdp={async (targetUrlId, cdpUrl, domains) => {
+                onImportCdp={async (cdpUrl, domains) => {
                   const res = await request<{ cookieCount: number; originCount: number; domains: string[] }>(
                     apiRoutes.authProfiles.importStateCdp(state.selectedProfile!.id),
                     {
                       method: "POST",
                       body: JSON.stringify({
                         projectId: selectedProject.id,
-                        targetUrlId,
                         cdpUrl,
                         domains,
                       }),
@@ -131,7 +127,6 @@ export function AuthProfilesSection({ controller }: AuthProfilesSectionProps) {
         <AuthSandboxModal
           projectId={selectedProject.id}
           authProfileId={state.sandbox.authProfileId}
-          targetUrlId={state.sandbox.targetUrlId}
           targetLabel={state.sandbox.targetLabel}
           onClose={() => state.setSandbox(null)}
           onSaved={() => {

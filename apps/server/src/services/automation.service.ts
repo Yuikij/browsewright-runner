@@ -93,7 +93,8 @@ export class AutomationService {
       contract: tc.contract,
       apiIntended: tc.apiIntended,
       apiEnabled: tc.apiEnabled,
-      targetUrlId: tc.defaultTargetUrlId,
+      url: tc.url,
+      needsStealth: tc.needsStealth,
       authProfileId: tc.authProfileId,
       releases: releaseInfo.versions as AutomationDetail["releases"],
       verifiedRunId: releaseInfo.verified,
@@ -134,7 +135,8 @@ export class AutomationService {
     if (input.id && existing && existing.projectId !== projectId) {
       fail(404, "Automation not found")
     }
-    const targetUrlId = input.targetUrlId === null ? undefined : (input.targetUrlId ?? existing?.defaultTargetUrlId)
+    const url = input.url === null ? undefined : (input.url !== undefined ? (input.url.trim() || undefined) : existing?.url)
+    const needsStealth = input.needsStealth !== undefined ? input.needsStealth : existing?.needsStealth
     const authProfileId = input.authProfileId === null ? undefined : (input.authProfileId ?? existing?.authProfileId)
     const tc = await this.projectService.saveTestCase({
       id: existing?.id ?? input.id,
@@ -145,7 +147,8 @@ export class AutomationService {
       purpose: input.description !== undefined ? input.description : (existing?.purpose || name),
       dependencyCaseIds: existing?.dependencyCaseIds ?? [],
       authProfileId,
-      defaultTargetUrlId: targetUrlId,
+      url,
+      needsStealth,
       steps: existing?.steps?.length ? existing.steps : ["run"],
       expectedResult: existing?.expectedResult || "ok",
       testType: existing?.testType ?? "functional",
@@ -220,7 +223,13 @@ export class AutomationService {
   public async runAutomation(
     projectId: string,
     id: string,
-    opts: { params?: Record<string, unknown>; targetUrlId?: string; wait?: boolean; timeoutMs?: number } = {},
+    opts: {
+      params?: Record<string, unknown>
+      url?: string
+      authProfileId?: string | null
+      wait?: boolean
+      timeoutMs?: number
+    } = {},
   ) {
     const wait = opts.wait !== false
     const timeoutMs = Math.min(Math.max(1000, opts.timeoutMs ?? 90_000), 180_000)
@@ -261,13 +270,13 @@ export class AutomationService {
 
     const tc = this.db.getTestCase(id)
     if (!tc || tc.projectId !== projectId) fail(404, "Automation not found")
-    const effectiveTargetUrlId = opts.targetUrlId ?? tc.defaultTargetUrlId
 
     if (opts.params !== undefined || (tc.apiEnabled && tc.contract)) {
       const res = await this.runService.invokeCase({
         testCaseId: tc.id,
         params: opts.params,
-        targetUrlId: effectiveTargetUrlId,
+        url: opts.url,
+        authProfileId: opts.authProfileId,
       })
       const runRecord = res.runId ? this.db.getRun(res.runId) : undefined
       return {
@@ -285,7 +294,8 @@ export class AutomationService {
       projectId,
       testCaseId: tc.id,
       scriptId: tc.latestScriptId,
-      targetUrlId: effectiveTargetUrlId,
+      url: opts.url,
+      authProfileId: opts.authProfileId,
     })
     if (!wait) {
       return { runId: started.id, kind: "script" as const, status: started.status }
@@ -327,7 +337,7 @@ export class AutomationService {
         const created = this.taskService.saveTask({
           projectId,
           name: tc.caseCode,
-          items: [{ caseId: tc.id, targetUrlId: tc.defaultTargetUrlId }],
+          items: [{ caseId: tc.id }],
         })
         if (!created) fail(500, "Failed to create schedule target workflow")
         taskId = created.id

@@ -26,28 +26,44 @@ export function AuthProfileForm({
 }: {
   editingProfile: AuthProfile | null
   cases: TestCase[]
-  /** 项目内全部登录态，用于"前置登录态"多选（会自动排除正在编辑的这个）。 */
   profiles: AuthProfile[]
   onCancel: () => void
   onSubmit: (form: ProfileFormState) => Promise<void>
 }) {
   const isEditing = Boolean(editingProfile)
-  const [form, setForm] = useState<ProfileFormState>({ name: "", description: "", sourceCaseId: "", usePersistentProfile: true, prerequisiteAuthProfileIds: [] })
+  const [form, setForm] = useState<ProfileFormState>({
+    name: "",
+    description: "",
+    url: "",
+    needsStealth: false,
+    sourceCaseId: "",
+    usePersistentProfile: true,
+    prerequisiteAuthProfileIds: [],
+  })
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Initialize form state when editingProfile changes
   useEffect(() => {
     if (editingProfile) {
       setForm({
         id: editingProfile.id,
         name: editingProfile.name,
         description: editingProfile.description ?? "",
-        sourceCaseId: editingProfile.sourceCaseId,
+        url: editingProfile.url ?? "",
+        needsStealth: Boolean(editingProfile.needsStealth),
+        sourceCaseId: editingProfile.sourceCaseId ?? "",
         usePersistentProfile: editingProfile.usePersistentProfile ?? true,
         prerequisiteAuthProfileIds: editingProfile.prerequisiteAuthProfileIds ?? [],
       })
     } else {
-      setForm({ name: "", description: "", sourceCaseId: "", usePersistentProfile: true, prerequisiteAuthProfileIds: [] })
+      setForm({
+        name: "",
+        description: "",
+        url: "",
+        needsStealth: false,
+        sourceCaseId: "",
+        usePersistentProfile: true,
+        prerequisiteAuthProfileIds: [],
+      })
     }
   }, [editingProfile])
 
@@ -63,7 +79,7 @@ export function AuthProfileForm({
   }
 
   const handleSubmit = async () => {
-    if (!form.name.trim() || !form.sourceCaseId) return
+    if (!form.name.trim()) return
     setIsSubmitting(true)
     try {
       await onSubmit(form)
@@ -79,7 +95,7 @@ export function AuthProfileForm({
       <CardHeader className="pb-3">
         <CardTitle className="text-sm">{isEditing ? t("auth.formTitleEdit") : t("auth.formTitleCreate")}</CardTitle>
         <CardDescription>
-          {t("auth.formDescription")}
+          一个登录态直接对应一个站点/环境 URL 与一份浏览器身份；工作流编排时可按步骤切换不同登录态。
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -87,9 +103,18 @@ export function AuthProfileForm({
           <FormField label={t("auth.fieldName")}>
             <input
               className={inputCls}
-              placeholder={t("auth.fieldNamePlaceholder")}
+              placeholder="例如：管理员-测试环境 / v2ex"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
+              disabled={busy}
+            />
+          </FormField>
+          <FormField label="目标 URL（1:1 绑定）" hint="脚本或工作流步骤切换到此登录态时，bw.baseUrl 默认使用此地址。">
+            <input
+              className={`${inputCls} font-mono`}
+              placeholder="https://example.com"
+              value={form.url}
+              onChange={(e) => setForm({ ...form, url: e.target.value })}
               disabled={busy}
             />
           </FormField>
@@ -102,14 +127,14 @@ export function AuthProfileForm({
               disabled={busy}
             />
           </FormField>
-          <FormField label={t("auth.sourceCase")} hint={t("auth.fieldSourceCaseHint")}>
+          <FormField label={`${t("auth.sourceCase")}（可选）`} hint="仅用 Chrome (CDP) 或手动登录采集时可留空。">
             <select
               className={inputCls}
               value={form.sourceCaseId}
               onChange={(e) => setForm({ ...form, sourceCaseId: e.target.value })}
               disabled={busy}
             >
-              <option value="">{t("auth.selectCasePlaceholder")}</option>
+              <option value="">不绑定自动登录脚本</option>
               {cases.map((testCase) => (
                 <option key={testCase.id} value={testCase.id}>{testCase.caseCode}{testCase.purpose ? ` · ${testCase.purpose}` : ""}</option>
               ))}
@@ -138,7 +163,7 @@ export function AuthProfileForm({
               </FormField>
             </div>
           ) : null}
-          <div className="space-y-1.5 sm:col-span-2">
+          <div className="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2 pt-1">
             <label className="flex items-start gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -149,9 +174,16 @@ export function AuthProfileForm({
               />
               <span className="text-xs text-foreground">{t("auth.persistentProfileLabel")}</span>
             </label>
-            <p className="text-[10px] text-muted-foreground/80 leading-relaxed">
-              {t("auth.persistentProfileHint")}
-            </p>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 rounded border-border/60 accent-primary cursor-pointer"
+                checked={form.needsStealth}
+                onChange={(e) => setForm({ ...form, needsStealth: e.target.checked })}
+                disabled={busy}
+              />
+              <span className="text-xs text-foreground">默认使用反检测有头浏览器（真实 Chrome）</span>
+            </label>
           </div>
         </div>
         <div className="mt-4 flex justify-end gap-2">
@@ -167,7 +199,7 @@ export function AuthProfileForm({
           <Button
             size="sm"
             onClick={handleSubmit}
-            disabled={busy || !form.name.trim() || !form.sourceCaseId}
+            disabled={busy || !form.name.trim()}
             className="h-8 rounded-lg cursor-pointer"
           >
             <span className="material-symbols-outlined text-sm mr-1">save</span>

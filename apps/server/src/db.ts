@@ -51,7 +51,6 @@ import {
   upsertTestCase,
   upsertTask,
   AuthProfileRepository,
-  TargetUrlRepository,
   DataTableRepository,
   listScheduleTriggers,
   listScheduleTriggersForTask,
@@ -73,7 +72,6 @@ import {
 import { runMigrations } from "./db/migrations.js"
 import type {
   AuthProfile,
-  AuthProfileState,
   DataColumnType,
   DataTable,
   DataTableRow,
@@ -84,7 +82,6 @@ import type {
   Project,
   ScheduleTrigger,
   ScriptArtifact,
-  TargetUrl,
   Task,
   TaskRun,
   TestCase,
@@ -105,7 +102,6 @@ export class BrowsewrightDatabase {
   private readonly stateFile: string
 
   private readonly authProfilesRepo: AuthProfileRepository
-  private readonly targetUrlsRepo: TargetUrlRepository
   private readonly dataTablesRepo: DataTableRepository
 
   constructor(private readonly dataDir: string, appOrigin: string) {
@@ -121,7 +117,6 @@ export class BrowsewrightDatabase {
     bootstrapDatabase(this.db, this.stateFile, appOrigin)
     this.ensureConfiguredUsers()
     this.authProfilesRepo = new AuthProfileRepository(this.db)
-    this.targetUrlsRepo = new TargetUrlRepository(this.db)
     this.dataTablesRepo = new DataTableRepository(this.db)
   }
 
@@ -191,29 +186,17 @@ export class BrowsewrightDatabase {
     return this.authProfilesRepo.upsert(input)
   }
 
-  listAuthProfileStates(profileId: string): AuthProfileState[] {
-    return this.authProfilesRepo.listStates(profileId)
-  }
-
-  getAuthProfileState(profileId: string, targetUrlId: string): AuthProfileState | undefined {
-    return this.authProfilesRepo.getState(profileId, targetUrlId) ?? undefined
-  }
-
   upsertAuthProfileState(
     profileId: string,
-    targetUrlId: string,
     storageStateJson: string | null,
     postLoginUrlAuto: string | null = null,
+    urlOverride?: string,
   ) {
-    return this.authProfilesRepo.upsertState(profileId, targetUrlId, storageStateJson, postLoginUrlAuto)
+    return this.authProfilesRepo.updateState(profileId, storageStateJson, postLoginUrlAuto, urlOverride)
   }
 
-  setAuthProfileStatePostLoginUrlOverride(profileId: string, targetUrlId: string, overrideUrl: string | null) {
-    return this.authProfilesRepo.setStatePostLoginUrlOverride(profileId, targetUrlId, overrideUrl)
-  }
-
-  deleteAuthProfileState(profileId: string, targetUrlId: string) {
-    this.authProfilesRepo.deleteState(profileId, targetUrlId)
+  setAuthProfilePostLoginUrlOverride(profileId: string, overrideUrl: string | null) {
+    return this.authProfilesRepo.setPostLoginUrlOverride(profileId, overrideUrl)
   }
 
   updateAuthProfileValidationScript(id: string, code: string) {
@@ -222,32 +205,6 @@ export class BrowsewrightDatabase {
 
   deleteAuthProfile(id: string) {
     this.authProfilesRepo.delete(id)
-  }
-
-  // -- TargetUrl --
-
-  listTargetUrls(projectId: string): TargetUrl[] {
-    return this.targetUrlsRepo.listByProject(projectId)
-  }
-
-  getTargetUrl(id: string): TargetUrl | undefined {
-    return this.targetUrlsRepo.getById(id) ?? undefined
-  }
-
-  findTargetUrlByUrl(projectId: string, url: string): TargetUrl | undefined {
-    return this.targetUrlsRepo.findByUrl(projectId, url) ?? undefined
-  }
-
-  createTargetUrl(input: { id: string; projectId: string; label: string; url: string; needsStealth?: boolean }): TargetUrl {
-    return this.targetUrlsRepo.create(input)
-  }
-
-  updateTargetUrl(id: string, patch: { label?: string; url?: string; needsStealth?: boolean }): TargetUrl {
-    return this.targetUrlsRepo.update(id, patch)
-  }
-
-  deleteTargetUrl(id: string): void {
-    this.targetUrlsRepo.delete(id)
   }
 
   // -- DataTable（项目级数据表）--
@@ -303,26 +260,6 @@ export class BrowsewrightDatabase {
   /** 构建绑定到某项目的脚本运行时 data-tables API（供 run.service / agent 注入沙箱）。 */
   createDataTableScriptApi(projectId: string, onLog?: (line: string) => void): DataTableScriptApi {
     return this.dataTablesRepo.createScriptApi(projectId, onLog)
-  }
-
-  /**
-   * 解析 targetUrlId 到 URL：
-   *  - 给了 targetUrlId 但 target_urls 表里查不到 → 返回 null（不再静默回落到 project.testBaseUrl，
-   *    防止"用户选了某 URL，结果跑到主域名"这种 bug）。
-   *  - 没给 targetUrlId → 回落到项目主域名（用于历史上没要求显式选 URL 的少量入口；新功能应显式给）。
-   */
-  resolveTargetUrl(projectId: string, targetUrlId: string | undefined | null): { id?: string; url: string } | null {
-    if (targetUrlId) {
-      const row = this.getTargetUrl(targetUrlId)
-      if (!row) return null
-      return { id: row.id, url: row.url }
-    }
-    const project = this.getProject(projectId)
-    if (!project) return null
-    const fallback = project.testBaseUrl?.trim()
-    if (!fallback) return null
-    const primary = project.targetUrls.find((t) => t.isPrimary && t.url === fallback)
-    return { id: primary?.id, url: fallback }
   }
 
   listDependentTestCasesForCase(testCaseId: string): TestCase[] {

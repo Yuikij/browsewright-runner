@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { EmptyState } from "../components/empty-state"
 import { Button } from "../components/ui/button"
 import { t } from "../../i18n/index.js"
@@ -13,24 +13,22 @@ type WorkbenchSectionProps = {
 export function WorkbenchSection({ controller }: WorkbenchSectionProps) {
   const {
     selectedCase,
-    selectedProject,
     latestScript,
     selectedScript,
     startVerification,
     busy,
     activeRecorderSession,
-    lastTargetUrlId,
-    setLastTargetUrlId,
     startRecorder,
     stopRecorder,
   } = controller
 
-  const targetUrls = selectedProject.targetUrls ?? []
-  const [targetUrlId, setTargetUrlId] = useState<string>(() =>
-    lastTargetUrlId || targetUrls.find((u) => u.isPrimary)?.id || targetUrls[0]?.id || "",
-  )
+  const [overrideUrl, setOverrideUrl] = useState<string>(() => selectedCase?.url ?? "")
   const [copied, setCopied] = useState(false)
   const [isDirty, setIsDirty] = useState(false)
+
+  useEffect(() => {
+    setOverrideUrl(selectedCase?.url ?? "")
+  }, [selectedCase?.id, selectedCase?.url])
 
   const handleCopy = () => {
     const code = selectedScript?.code ?? latestScript?.code
@@ -74,15 +72,8 @@ export function WorkbenchSection({ controller }: WorkbenchSectionProps) {
       <div className="grid gap-6 lg:grid-cols-[300px_1fr] items-start">
         <WorkbenchSidebar
           controller={controller}
-          targetUrlId={targetUrlId}
-          setTargetUrlId={(next) => {
-            setTargetUrlId(next)
-            setLastTargetUrlId(next)
-            if (typeof window !== "undefined") {
-              if (next) localStorage.setItem("browsewright_last_target_url_id", next)
-              else localStorage.removeItem("browsewright_last_target_url_id")
-            }
-          }}
+          url={overrideUrl}
+          setUrl={setOverrideUrl}
         />
 
         <main className="flex flex-col border border-border/80 bg-card/20 backdrop-blur-md rounded-2xl overflow-hidden shadow-sm">
@@ -95,8 +86,8 @@ export function WorkbenchSection({ controller }: WorkbenchSectionProps) {
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={busy || !verificationScriptId || !targetUrlId || isDirty}
-                onClick={() => verificationScriptId && startVerification(verificationScriptId, targetUrlId)}
+                disabled={busy || !verificationScriptId || isDirty}
+                onClick={() => verificationScriptId && startVerification(verificationScriptId, overrideUrl || undefined)}
               >
                 {t("wb.startVerification")}
               </Button>
@@ -110,7 +101,7 @@ export function WorkbenchSection({ controller }: WorkbenchSectionProps) {
                   </Button>
                 </>
               ) : (
-                <Button size="sm" disabled={busy || !targetUrlId} onClick={() => startRecorder(targetUrlId)}>
+                <Button size="sm" disabled={busy} onClick={() => startRecorder(overrideUrl || undefined)}>
                   {t("wb.startRemoteRecording")}
                 </Button>
               )}

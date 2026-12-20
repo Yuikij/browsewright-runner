@@ -20,7 +20,7 @@ export async function recorderRoutes(app: FastifyInstance) {
       .object({
         projectId: z.string(),
         testCaseId: z.string(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
       })
       .parse(request.body) as StartRecorderSessionRequest
   

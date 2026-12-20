@@ -40,7 +40,6 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
     selectedProject,
     selectedCase,
     caseForm,
-    lastTargetUrlId,
     setBusy,
     setError,
     setSuccessMessage,
@@ -127,7 +126,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
     }
   }
 
-  const startVerification = async (scriptId: string, targetUrlId: string) => {
+  const startVerification = async (scriptId: string, url?: string) => {
     if (!selectedProject || !selectedCase) {
       setError(t("actions.selectCaseScriptFirst"))
       return
@@ -146,7 +145,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
           projectId: selectedProject.id,
           testCaseId: selectedCase.id,
           scriptId,
-          targetUrlId,
+          url: url?.trim() || undefined,
           kind: "temporary",
         }),
       })
@@ -160,7 +159,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
     }
   }
 
-  const startRun = async (targetUrlId: string) => {
+  const startRun = async (url?: string) => {
     if (!selectedProject || !selectedCase?.latestScriptId) return
 
     setBusy(true)
@@ -176,7 +175,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
           projectId: selectedProject.id,
           testCaseId: selectedCase.id,
           scriptId: selectedCase.latestScriptId,
-          targetUrlId,
+          url: url?.trim() || undefined,
           kind: "temporary",
         }),
       })

@@ -25,7 +25,6 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as
 
 export interface PlaywrightBridgeInput {
   url?: string
-  targetUrlId?: string
   authProfileId?: string
   code?: string
   selector?: string
@@ -156,14 +155,10 @@ export class PlaywrightBridgeService {
     key: string,
     projectId: string,
     authProfileId: string | null,
-    targetUrlId: string | undefined,
     stealth: boolean,
   ): Promise<ProbeSlot> {
     const headless = process.env.HEADLESS !== "false"
     const authProfile = authProfileId ? this.db.getAuthProfile(authProfileId) : undefined
-    const stateRow = authProfile
-      ? ((targetUrlId ? this.db.getAuthProfileState(authProfile.id, targetUrlId) : undefined) ?? authProfile.states[0])
-      : undefined
 
     let browser: Browser | null = null
     let context: BrowserContext
@@ -178,7 +173,7 @@ export class PlaywrightBridgeService {
       await waitForProfileDirFree(userDataDir)
       context = await launchPersistentReplayContext(userDataDir, { stealth, headless })
       try {
-        await applyStorageStateToPersistentContext(context, userDataDir, stateRow?.storageStateJson)
+        await applyStorageStateToPersistentContext(context, userDataDir, authProfile.storageStateJson)
         const restored = context.pages()
         page = restored[0] ?? (await context.newPage())
         for (const stale of restored.slice(1)) {
@@ -194,7 +189,7 @@ export class PlaywrightBridgeService {
         context = await browser.newContext({
           viewport: stealth ? null : { width: 1440, height: 960 },
           ignoreHTTPSErrors: true,
-          storageState: stateRow?.storageStateJson ? JSON.parse(stateRow.storageStateJson) : undefined,
+          storageState: authProfile.storageStateJson ? JSON.parse(authProfile.storageStateJson) : undefined,
         })
         page = await context.newPage()
       } catch (error) {
@@ -231,7 +226,8 @@ export class PlaywrightBridgeService {
   }
 
   public async execute(projectId: string, input: PlaywrightBridgeInput): Promise<PlaywrightBridgeResult> {
-    if (!this.db.getProject(projectId)) {
+    const project = this.db.getProject(projectId)
+    if (!project) {
       throw httpError(404, "Workspace not found")
     }
 
@@ -263,21 +259,8 @@ export class PlaywrightBridgeService {
       return { ok: true, active: false, closed: true, closedCount: closed ? 1 : 0, authProfileId: null }
     }
 
-    if (input.targetUrlId) {
-      const explicitTarget = this.db.getTargetUrl(input.targetUrlId)
-      if (!explicitTarget || explicitTarget.projectId !== projectId) {
-        throw httpError(404, "Target URL not found in this workspace")
-      }
-    }
-
-    const resolvedTarget = this.db.resolveTargetUrl(projectId, input.targetUrlId)
-    const targetUrlObj = resolvedTarget?.id ? this.db.getTargetUrl(resolvedTarget.id) : undefined
     const authProfile = authProfileId ? this.db.getAuthProfile(authProfileId) : undefined
-    const stateRow = authProfile
-      ? ((resolvedTarget?.id ? this.db.getAuthProfileState(authProfile.id, resolvedTarget.id) : undefined) ??
-        authProfile.states[0])
-      : undefined
-    const stealth = input.stealth ?? targetUrlObj?.needsStealth ?? false
+    const stealth = input.stealth ?? authProfile?.needsStealth ?? false
     const key = authProfileId ? `auth:${authProfileId}` : `project:${projectId}`
 
     return this.runSerialized(key, async () => {
@@ -291,14 +274,14 @@ export class PlaywrightBridgeService {
       const explicitUrl = input.url?.trim() || undefined
       const code = input.code?.trim() || undefined
       const baseUrl =
-        explicitUrl || resolvedTarget?.url || stateRow?.postLoginUrlOverride || stateRow?.postLoginUrlAuto || ""
+        explicitUrl || authProfile?.postLoginUrl || authProfile?.url || project.testBaseUrl?.trim() || ""
 
       if (!slot && !explicitUrl && !code && !baseUrl) {
-        throw httpError(400, "Provide url, targetUrlId, or code")
+        throw httpError(400, "Provide url or code")
       }
 
       if (!slot) {
-        slot = await this.launchSlot(key, projectId, authProfileId ?? null, resolvedTarget?.id, stealth)
+        slot = await this.launchSlot(key, projectId, authProfileId ?? null, stealth)
         newlyCreated = true
       } else {
         this.scheduleIdleClose(slot)

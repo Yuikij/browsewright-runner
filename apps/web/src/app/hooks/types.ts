@@ -23,8 +23,6 @@ export type { WorkspaceSection, ParsedHash }
 
 export interface WorkspaceEffectsParams {
   selectedProject?: Project
-  lastTargetUrlId: string
-  setLastTargetUrlId: Setter<string>
   selectedTask?: Task
   taskForm: Omit<UpsertTaskRequest, "projectId">
   setTaskForm: Setter<Omit<UpsertTaskRequest, "projectId">>
@@ -71,7 +69,6 @@ export type WorkspaceActionParams = {
   projectForm: UpsertProjectRequest
   taskForm: Omit<UpsertTaskRequest, "projectId">
   caseForm: Omit<UpsertTestCaseRequest, "projectId">
-  lastTargetUrlId: string
   setBusy: Setter<boolean>
   setError: Setter<string | null>
   setSuccessMessage: Setter<string | null>

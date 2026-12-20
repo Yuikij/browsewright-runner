@@ -36,10 +36,10 @@ export const importState = (db: DatabaseSync, state: PersistedState) => {
   const insertTestCase = db.prepare(`
     INSERT INTO test_cases (
       id, project_id, case_code, module_name, module_id, purpose,
-      dependency_case_ids, auth_profile_id, target_url_id, steps,
+      dependency_case_ids, auth_profile_id, url, needs_stealth, steps,
       expected_result, test_type, bug_id, note, ai_script, latest_script_id, created_at, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const insertScript = db.prepare(`
     INSERT INTO scripts (id, test_case_id, version, source, provider, prompt, code, created_at)
@@ -53,20 +53,10 @@ export const importState = (db: DatabaseSync, state: PersistedState) => {
     INSERT INTO runs (id, project_id, run_type, parent_run_id, automation_id, test_case_id, script_id, kind, batch_order, status, started_at, finished_at, current_viewport, summary_json, logs, steps, artifacts, test_base_url)
     VALUES (?, ?, 'workflow', NULL, ?, NULL, NULL, 'execution', NULL, ?, ?, ?, '', ?, ?, '[]', '[]', ?)
   `)
-  const insertTargetUrl = db.prepare(`
-    INSERT INTO target_urls (id, project_id, label, url, is_primary, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `)
-
   db.exec("BEGIN")
   try {
     state.projects.forEach((project) => {
       insertProject.run(project.id, project.name, project.description, project.testBaseUrl ?? "", project.version ?? "", project.createdAt, project.updatedAt)
-      const primaryUrl = (project.testBaseUrl ?? "").trim()
-      if (primaryUrl) {
-        const urlId = `target-url-${project.id}-primary`
-        insertTargetUrl.run(urlId, project.id, "主域名", primaryUrl, 1, project.createdAt, project.updatedAt)
-      }
     })
     state.tasks.forEach((task) =>
       insertTask.run(
@@ -93,7 +83,8 @@ export const importState = (db: DatabaseSync, state: PersistedState) => {
         item.purpose,
         JSON.stringify(item.dependencyCaseIds ?? []),
         item.authProfileId ?? null,
-        item.defaultTargetUrlId ?? null,
+        item.url?.trim() || null,
+        item.needsStealth ? 1 : 0,
         JSON.stringify(item.steps),
         item.expectedResult,
         item.testType,

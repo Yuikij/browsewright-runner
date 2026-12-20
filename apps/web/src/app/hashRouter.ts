@@ -42,7 +42,6 @@ export const sectionUrlPolicy: Record<WorkspaceSection, ReadonlyArray<HashKey>> 
   projects: [],
   cases: ["projectId", "caseId"],
   tasks: ["projectId", "taskId"],
-  targetUrls: ["projectId"],
   dataTables: ["projectId"],
   knowledge: ["projectId"],
   authProfiles: ["projectId"],

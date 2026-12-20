@@ -54,7 +54,8 @@ export class ProjectService {
         purpose: input.purpose ?? "",
         dependencyCaseIds: normalizedDependencyCaseIds,
         authProfileId: input.authProfileId,
-        defaultTargetUrlId: input.defaultTargetUrlId,
+        url: input.url,
+        needsStealth: input.needsStealth,
         steps: input.steps,
         expectedResult: input.expectedResult,
         testType: input.testType,
@@ -112,17 +113,12 @@ export class ProjectService {
   public async getDashboard(projectId?: string, recorderSessions: import("@browsewright/shared").RecorderSession[] = []) {
     const projects = this.db.listProjects()
     const activeProjectId = projectId ?? projects[0]?.id
-    const targetUrlsByProject: Record<string, ReturnType<typeof this.db.listTargetUrls>> = {}
-    for (const project of projects) {
-      targetUrlsByProject[project.id] = this.db.listTargetUrls(project.id)
-    }
     return {
       projects,
       modules: activeProjectId ? this.db.listModules(activeProjectId) : [],
       tasks: activeProjectId ? this.db.listTasks(activeProjectId) : [],
       testCases: activeProjectId ? this.db.listTestCases(activeProjectId) : [],
       authProfiles: activeProjectId ? this.db.listAuthProfiles(activeProjectId) : [],
-      targetUrlsByProject,
       scripts: activeProjectId
         ? this.db
             .listTestCases(activeProjectId)
@@ -137,6 +133,15 @@ export class ProjectService {
   public async saveAuthProfile(input: UpsertAuthProfileRequest) {
     const existing = input.id ? this.db.getAuthProfile(input.id) : undefined
     const id = input.id ?? createId("auth_profile")
+    const sourceCaseId = input.sourceCaseId !== undefined
+      ? (input.sourceCaseId?.trim() || undefined)
+      : existing?.sourceCaseId
+    if (sourceCaseId) {
+      const tc = this.db.getTestCase(sourceCaseId)
+      if (!tc || tc.projectId !== input.projectId) {
+        throw Object.assign(new Error("指定的登录脚本用例不存在或不属于当前工作区。"), { statusCode: 400 })
+      }
+    }
     const projectProfileIds = new Set(this.db.listAuthProfiles(input.projectId).map((profile) => profile.id))
     const prerequisiteAuthProfileIds = (input.prerequisiteAuthProfileIds ?? existing?.prerequisiteAuthProfileIds ?? [])
       .filter((profileId, index, list) => profileId !== id && projectProfileIds.has(profileId) && list.indexOf(profileId) === index)
@@ -144,12 +149,17 @@ export class ProjectService {
       id,
       projectId: input.projectId,
       name: input.name,
-      description: input.description,
-      sourceCaseId: input.sourceCaseId,
-      validationScriptId: input.validationScriptId,
+      description: input.description !== undefined ? input.description : existing?.description,
+      url: input.url !== undefined ? input.url.trim() : (existing?.url ?? ""),
+      needsStealth: input.needsStealth !== undefined ? Boolean(input.needsStealth) : (existing?.needsStealth ?? false),
+      sourceCaseId,
+      validationScriptId: input.validationScriptId !== undefined ? input.validationScriptId : existing?.validationScriptId,
       validationScript: existing?.validationScript,
       validationScriptGeneratedAt: existing?.validationScriptGeneratedAt,
-      states: existing?.states ?? [],
+      storageStateJson: existing?.storageStateJson,
+      lastRefreshedAt: existing?.lastRefreshedAt,
+      postLoginUrlAuto: existing?.postLoginUrlAuto,
+      postLoginUrlOverride: existing?.postLoginUrlOverride,
       usePersistentProfile: input.usePersistentProfile ?? existing?.usePersistentProfile ?? true,
       prerequisiteAuthProfileIds,
       createdAt: existing?.createdAt ?? new Date().toISOString(),

@@ -41,7 +41,7 @@ export function TasksSection({ controller }: TasksSectionProps) {
     setActiveSection,
   } = controller
 
-  const targetUrls = selectedProject.targetUrls ?? []
+  const authProfiles = controller.authProfiles
   const projectCases = useMemo(() => allCases.filter((item) => item.projectId === selectedProject.id), [allCases, selectedProject.id])
 
   const [triggers, setTriggers] = useState<ScheduleTrigger[]>([])
@@ -224,7 +224,7 @@ export function TasksSection({ controller }: TasksSectionProps) {
               setMode={setMode}
               setTaskForm={setTaskForm}
               startTaskRun={startTaskRun}
-              targetUrls={targetUrls}
+              authProfiles={authProfiles}
               taskForm={taskForm}
               updateItem={updateItem}
             />

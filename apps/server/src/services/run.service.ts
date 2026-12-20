@@ -137,15 +137,41 @@ export class RunService {
   }
 
   /**
-   * 解析 targetUrlId 到 { id, url }；若未提供 id 则回落到项目主域名 TargetUrl。
-   * 找不到任何 URL 时抛错。
+   * 解析本次执行的登录态、baseUrl 与 stealth：
+   * - authProfileId: undefined 继承脚本，null 显式不使用，字符串覆盖；
+   * - baseUrl 优先级：显式 url > 覆盖后的登录态 url > 脚本 url > 默认登录态 url > 工作区默认 url；
+   * - stealth: 步骤覆盖 > 生效登录态 needsStealth > 脚本 needsStealth > false。
    */
-  public resolveTargetUrlOrThrow(projectId: string, targetUrlId?: string): { id?: string; url: string } {
-    const resolved = this.db.resolveTargetUrl(projectId, targetUrlId)
-    if (!resolved) {
-      throw new Error("无法解析目标 URL：请先在项目设置中配置主域名或添加 TargetUrl。")
+  public resolveRunTarget(
+    project: NonNullable<ReturnType<BrowsewrightDatabase["getProject"]>>,
+    testCase: TestCase,
+    opts: { url?: string; authProfileId?: string | null; stealthOverride?: boolean } = {},
+  ): {
+    authProfile?: ReturnType<BrowsewrightDatabase["getAuthProfile"]>
+    authProfileId?: string
+    url: string
+    explicitUrl?: string
+    stealth: boolean
+  } {
+    const effectiveAuthProfileId = opts.authProfileId === null ? undefined : (opts.authProfileId ?? testCase.authProfileId)
+    const authOverridden = opts.authProfileId !== undefined && opts.authProfileId !== testCase.authProfileId
+    const authProfile = effectiveAuthProfileId ? this.db.getAuthProfile(effectiveAuthProfileId) : undefined
+    if (opts.authProfileId && (!authProfile || authProfile.projectId !== project.id)) {
+      throw new Error("指定的登录态不存在或不属于当前工作区。")
     }
-    return resolved
+    const explicitUrl = opts.url?.trim() || undefined
+    const resolvedUrl =
+      explicitUrl ||
+      (authOverridden && authProfile?.url?.trim() ? authProfile.url.trim() : "") ||
+      testCase.url?.trim() ||
+      authProfile?.url?.trim() ||
+      project.testBaseUrl?.trim() ||
+      ""
+    if (!resolvedUrl) {
+      throw new Error("无法解析目标 URL：请在步骤、登录态、脚本或工作区设置中填写 URL。")
+    }
+    const stealth = opts.stealthOverride ?? authProfile?.needsStealth ?? testCase.needsStealth ?? false
+    return { authProfile, authProfileId: authProfile?.id, url: resolvedUrl, explicitUrl, stealth }
   }
 
   public buildRepairPrompt(testCase: TestCase, run: ExecutionRun, originalPrompt: string) {
@@ -226,7 +252,21 @@ export class RunService {
       scriptTimeoutMs: request.scriptTimeoutMs ?? null,
       chained: Boolean(request.chain?.initialStorageStateJson),
     })
-    void this.executeRunWithPreconditions(run, project, testCase, script, preconditionPlan, taskController, request.scriptTimeoutMs, request.chain, request.stealthOverride, request.apiParams, request.deadlineWaitUntil)
+    void this.executeRunWithPreconditions(
+      run,
+      project,
+      testCase,
+      script,
+      preconditionPlan,
+      taskController,
+      request.scriptTimeoutMs,
+      request.chain,
+      request.stealthOverride,
+      request.apiParams,
+      request.deadlineWaitUntil,
+      request.authProfileId,
+      request.url,
+    )
   }
 
   public async executeRunWithPreconditions(
@@ -241,6 +281,8 @@ export class RunService {
     stealthOverride?: boolean,
     apiParams?: Record<string, unknown>,
     deadlineWaitUntil?: string,
+    authProfileOverride?: string | null,
+    explicitUrlOverride?: string,
   ) {
     if (!project) throw new Error("Project not found")
     const onUpdate = async () => {
@@ -304,6 +346,12 @@ export class RunService {
 
       // 持久 profile：开了就用固定 userDataDir 回放（与登录沙盒共用），cookie/指纹跨运行保留。
       let targetUserDataDir: string | undefined
+      const resolvedTarget = this.resolveRunTarget(project, targetTestCase, {
+        url: explicitUrlOverride,
+        authProfileId: authProfileOverride,
+        stealthOverride,
+      })
+      const activeAuthProfile = resolvedTarget.authProfile
 
       if (chain?.initialStorageStateJson) {
         // 任务链续用会话：上一用例已带着登录态结束，直接以其状态与页面为起点，跳过鉴权配置流程。
@@ -311,66 +359,61 @@ export class RunService {
         landingUrl = chain.initialLandingUrl
         run.logs.push(`[${new Date().toLocaleTimeString()}] 续用上一个用例的会话状态${landingUrl ? `，起始页面 ${landingUrl}` : ""}。`)
         await onUpdate()
-      } else if (targetTestCase.authProfileId) {
-        const authProfile = this.db.getAuthProfile(targetTestCase.authProfileId)
-        if (authProfile) {
-          const usePersistent = authProfile.usePersistentProfile !== false
-          if (usePersistent) {
-            targetUserDataDir = resolvePersistentProfileDir(authProfile.id)
-          }
-          const runTargetUrlId = run.targetUrlId
-          if (!runTargetUrlId) {
-            throw new Error("当前 run 未关联 targetUrlId，无法定位登录态。")
-          }
-          const stateRow = this.db.getAuthProfileState(authProfile.id, runTargetUrlId)
-          let isValid = false
-          if (stateRow?.storageStateJson) {
-            if (!usePersistent && authProfile.validationScript) {
-              run.logs.push(`[${new Date().toLocaleTimeString()}] 执行鉴权验证脚本...`)
-              await onUpdate()
-              const result = await validateAuthState({
-                storageStateJson: stateRow.storageStateJson,
-                validationScriptCode: authProfile.validationScript,
-                testBaseUrl: run.testBaseUrl || "/",
-                headless: process.env.HEADLESS !== "false",
-              })
-              isValid = result.valid
-              if (!isValid) {
-                run.logs.push(`[${new Date().toLocaleTimeString()}] 鉴权验证脚本判定状态失效: ${result.error}`)
-                await onUpdate()
-              }
-            } else {
-              // 持久 profile 直接复用磁盘目录内的会话与旋转 token，避免在临时浏览器里提前消费掉一次性 refresh token。
-              isValid = true
-            }
-          }
-          if (!isValid) {
-            run.logs.push(`[${new Date().toLocaleTimeString()}] 鉴权状态失效或不存在，准备执行登录用例 ${authProfile.sourceCaseId} 刷新（targetUrl=${run.testBaseUrl}）...`)
+      } else if (activeAuthProfile) {
+        const usePersistent = activeAuthProfile.usePersistentProfile !== false
+        if (usePersistent) {
+          targetUserDataDir = resolvePersistentProfileDir(activeAuthProfile.id)
+        }
+        let isValid = false
+        if (activeAuthProfile.storageStateJson) {
+          if (!usePersistent && activeAuthProfile.validationScript) {
+            run.logs.push(`[${new Date().toLocaleTimeString()}] 执行鉴权验证脚本...`)
             await onUpdate()
-            const finishedRefreshRun = await this.runSourceCaseForAuth(authProfile.id, runTargetUrlId)
-            if (finishedRefreshRun.status !== "passed") {
-              throw new Error("刷新鉴权状态失败：登录用例执行未通过。")
+            const result = await validateAuthState({
+              storageStateJson: activeAuthProfile.storageStateJson,
+              validationScriptCode: activeAuthProfile.validationScript,
+              testBaseUrl: run.testBaseUrl || "/",
+              headless: process.env.HEADLESS !== "false",
+            })
+            isValid = result.valid
+            if (!isValid) {
+              run.logs.push(`[${new Date().toLocaleTimeString()}] 鉴权验证脚本判定状态失效: ${result.error}`)
+              await onUpdate()
             }
-            const updatedState = this.db.getAuthProfileState(authProfile.id, runTargetUrlId)
-            if (!updatedState?.storageStateJson) {
-              throw new Error("刷新鉴权状态失败：登录用例执行后未能提取到有效的 storage state。")
-            }
-            targetStorageStateJson = updatedState.storageStateJson
-            landingUrl = updatedState.postLoginUrlOverride ?? updatedState.postLoginUrlAuto ?? undefined
           } else {
-            targetStorageStateJson = stateRow?.storageStateJson
-            landingUrl = stateRow?.postLoginUrlOverride ?? stateRow?.postLoginUrlAuto ?? undefined
+            // 持久 profile 直接复用磁盘目录内的会话与旋转 token，避免在临时浏览器里提前消费掉一次性 refresh token。
+            isValid = true
           }
         }
+        if (!isValid) {
+          if (!activeAuthProfile.sourceCaseId) {
+            throw new Error(`登录态「${activeAuthProfile.name}」尚无有效会话且未配置登录脚本，请先在登录态页面通过 Chrome (CDP) 或手动登录采集。`)
+          }
+          run.logs.push(`[${new Date().toLocaleTimeString()}] 鉴权状态失效或不存在，准备执行登录用例 ${activeAuthProfile.sourceCaseId} 刷新...`)
+          await onUpdate()
+          const finishedRefreshRun = await this.runSourceCaseForAuth(activeAuthProfile.id)
+          if (finishedRefreshRun.status !== "passed") {
+            throw new Error("刷新鉴权状态失败：登录用例执行未通过。")
+          }
+          const updatedProfile = this.db.getAuthProfile(activeAuthProfile.id)
+          if (!updatedProfile?.storageStateJson) {
+            throw new Error("刷新鉴权状态失败：登录用例执行后未能提取到有效的 storage state。")
+          }
+          targetStorageStateJson = updatedProfile.storageStateJson
+          landingUrl = resolvedTarget.explicitUrl ?? updatedProfile.postLoginUrlOverride ?? updatedProfile.postLoginUrlAuto ?? resolvedTarget.url
+        } else {
+          targetStorageStateJson = activeAuthProfile.storageStateJson
+          landingUrl = resolvedTarget.explicitUrl ?? activeAuthProfile.postLoginUrlOverride ?? activeAuthProfile.postLoginUrlAuto ?? resolvedTarget.url
+        }
+      } else if (resolvedTarget.explicitUrl) {
+        landingUrl = resolvedTarget.explicitUrl
       }
 
-      // 反检测有头模式（真实 Chrome）按配置解析：任务用例级覆盖 > 站点 needsStealth > 默认 false。
-      // 解析为显式布尔后交给 runner，不再让其按"有无登录态"自行推断（env 仍是最终钳制）。
-      const targetUrlNeedsStealth = run.targetUrlId ? this.db.getTargetUrl(run.targetUrlId)?.needsStealth : undefined
-      const effectiveStealth = stealthOverride ?? targetUrlNeedsStealth ?? false
+      // 反检测有头模式：步骤覆盖 > 生效登录态 needsStealth > 脚本 needsStealth > false。
+      const effectiveStealth = resolvedTarget.stealth
 
       await this.beforeLaunchBrowser?.({
-        authProfileId: targetTestCase.authProfileId,
+        authProfileId: activeAuthProfile?.id,
         userDataDir: targetUserDataDir,
       })
       session = await createRunnerSession({
@@ -426,7 +469,7 @@ export class RunService {
           signal: taskController?.signal,
           waitIfPaused: taskController ? () => taskController.waitIfPaused() : undefined,
           runtimeProducer: { testCaseId: dependency.testCase.id, caseCode: dependency.testCase.caseCode, caseName: dependency.testCase.purpose },
-          overrideBaseUrl: dependency.testCase.defaultTargetUrlId ? this.resolveTargetUrlOrThrow(project.id, dependency.testCase.defaultTargetUrlId).url : undefined,
+          overrideBaseUrl: dependency.testCase.url?.trim() || undefined,
           timeoutMs: scriptTimeoutMs,
           dataTables: dataTablesApi,
           knowledge: knowledgeApi,
@@ -464,15 +507,15 @@ export class RunService {
         knowledge: knowledgeApi,
       })
 
-      if (session && run.targetUrlId) {
+      if (session) {
         const matchedProfile = this.db.listAuthProfiles(project.id).find((p) => p.sourceCaseId === run.testCaseId)
         if (matchedProfile) {
           const state = await session.context.storageState().catch(() => undefined)
           if (state) {
             const rawUrl = session.page.url()
             const postLoginUrl = rawUrl && rawUrl !== "about:blank" ? rawUrl : null
-            this.db.upsertAuthProfileState(matchedProfile.id, run.targetUrlId, JSON.stringify(state), postLoginUrl)
-            run.logs.push(`[${new Date().toLocaleTimeString()}] 已将当前登录态保存至鉴权配置 ${matchedProfile.name}（targetUrl=${run.testBaseUrl}${postLoginUrl ? `, postLoginUrl=${postLoginUrl}` : ""}）`)
+            this.db.upsertAuthProfileState(matchedProfile.id, JSON.stringify(state), postLoginUrl)
+            run.logs.push(`[${new Date().toLocaleTimeString()}] 已将当前登录态保存至鉴权配置 ${matchedProfile.name}${postLoginUrl ? `（postLoginUrl=${postLoginUrl}）` : ""}`)
             await onUpdate()
           }
         }
@@ -590,7 +633,11 @@ export class RunService {
 
     const preconditionPlan = request.skipPreconditions ? { nodes: [] } : this.suiteService.buildPreconditionPlan(testCase,release)
     const chain = request.chain
-    const target = this.resolveTargetUrlOrThrow(request.projectId, request.targetUrlId)
+    const target = this.resolveRunTarget(project, testCase, {
+      url: request.url,
+      authProfileId: request.authProfileId,
+      stealthOverride: request.stealthOverride,
+    })
     const run = createExecutionTemplate({
       runId: createId("run"),
       project,
@@ -598,7 +645,6 @@ export class RunService {
       script,
       testBaseUrl: target.url,
     })
-    run.targetUrlId = target.id
     run.taskRunId = request.taskRunId
     run.batchOrder = request.batchOrder
     run.kind = request.kind ?? "execution"
@@ -631,7 +677,8 @@ export class RunService {
   public async invokeCase(input: {
     testCaseId: string
     params?: Record<string, unknown>
-    targetUrlId?: string
+    url?: string
+    authProfileId?: string | null
     retry?:{actor:string;key:string}
   }): Promise<InvokeCaseResponse> {
     const original = this.db.getTestCase(input.testCaseId)
@@ -658,7 +705,7 @@ export class RunService {
     }
 
     const invocation=input.retry?this.db.delivery.invocation(input.retry.actor,input.retry.key,testCase.id,
-      [input.params??{},input.targetUrlId??null,testCase.contract.response]):undefined
+      [input.params??{},input.url??null,input.authProfileId??null,testCase.contract.response]):undefined
     if(invocation?.previous){
       if(invocation.conflict)return {ok:false,status:"key_conflict",errors:["Idempotency key already used for different input or contract"]}
       const previous=this.db.getRun(invocation.previous)
@@ -683,7 +730,8 @@ export class RunService {
       projectId: testCase.projectId,
       testCaseId: testCase.id,
       scriptId,
-      targetUrlId: input.targetUrlId ?? testCase.defaultTargetUrlId,
+      url: input.url,
+      authProfileId: input.authProfileId,
       kind: "temporary",
       apiParams: paramCheck.value,
       allowConcurrent: true,
@@ -729,20 +777,22 @@ export class RunService {
     return run
   }
 
-  public async runSourceCaseForAuth(profileId: string, targetUrlId: string): Promise<ExecutionRun> {
+  public async runSourceCaseForAuth(profileId: string): Promise<ExecutionRun> {
     const profile = this.db.getAuthProfile(profileId)
     if (!profile) throw new Error("Auth profile not found")
-    const source=this.db.getTestCase(profile.sourceCaseId)
-    const release=this.db.delivery.current(profile.sourceCaseId)
-    const sourceCase=source && this.db.delivery.live(source,release)
+    if (!profile.sourceCaseId) throw new Error(`登录态「${profile.name}」未配置登录脚本用例。`)
+    const source = this.db.getTestCase(profile.sourceCaseId)
+    const release = this.db.delivery.current(profile.sourceCaseId)
+    const sourceCase = source && this.db.delivery.live(source, release)
     if (!sourceCase) throw new Error("登录用例不存在，请重新配置登录态来源。")
     if (!sourceCase.latestScriptId) throw new Error(`登录用例 ${sourceCase.caseCode} 缺少可执行脚本，无法刷新登录态。`)
     const run = await this.startRun({
       projectId: profile.projectId,
       testCaseId: sourceCase.id,
       scriptId: sourceCase.latestScriptId,
-      targetUrlId,
-    },release)
+      url: profile.url?.trim() || undefined,
+      authProfileId: null,
+    }, release)
     return this.runStateService.waitForRunCompletion(run.id)
   }
 }

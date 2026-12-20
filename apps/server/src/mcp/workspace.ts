@@ -1,5 +1,5 @@
 import { z } from "zod"
-import type { AuthProfile, AutomationOverview, TargetUrl } from "@browsewright/shared"
+import type { AuthProfile, AutomationOverview } from "@browsewright/shared"
 
 const id = z
   .string()
@@ -41,7 +41,8 @@ const taskModeSchema = z.union([
 
 const stepSchema = z.object({
   caseId: z.string().min(1),
-  targetUrlId: z.string().optional(),
+  authProfileId: z.string().nullable().optional(),
+  url: z.string().optional(),
   onFailure: z.enum(["stop", "continue"]).optional(),
   when: z.enum(["on_success", "always"]).optional(),
   continueSession: z.boolean().optional(),
@@ -74,7 +75,8 @@ const schema = {
       name: z.string().min(1).max(200),
       description: z.string().max(2000).optional(),
       code: z.string().max(256000).optional(),
-      targetUrlId: z.string().nullable().optional(),
+      url: z.string().nullable().optional(),
+      needsStealth: z.boolean().optional(),
       authProfileId: z.string().nullable().optional(),
       contract: contractSchema.optional(),
       apiEnabled: z.boolean().optional(),
@@ -87,7 +89,8 @@ const schema = {
     .object({
       id,
       params: z.record(z.string(), z.unknown()).optional(),
-      targetUrlId: z.string().optional(),
+      url: z.string().optional(),
+      authProfileId: z.string().nullable().optional(),
       wait: z.boolean().optional(),
       timeoutSec: z.number().int().min(1).max(180).optional(),
     })
@@ -112,7 +115,6 @@ const schema = {
   bw_playwright: z
     .object({
       url: z.string().max(4000).optional(),
-      targetUrlId: z.string().max(160).optional(),
       authProfileId: z.string().max(160).optional(),
       code: z.string().max(64_000).optional(),
       selector: z.string().max(500).optional(),
@@ -142,20 +144,23 @@ const schema = {
     .strict(),
   bw_config: z
     .object({
-      target: z.enum(["target_urls", "auth_profiles", "vision", "release"]),
+      target: z.enum(["auth_profiles", "vision", "release"]),
       action: z.enum(["list", "upsert", "delete", "get", "set", "test", "publish", "rollback", "import_cdp"]),
       id: z.string().optional(),
-      label: z.string().optional(),
+      name: z.string().optional(),
+      description: z.string().optional(),
       url: z.string().optional(),
       needsStealth: z.boolean().optional(),
+      usePersistentProfile: z.boolean().optional(),
+      sourceCaseId: z.string().optional(),
       vision: visionConfigSchema.optional(),
       automationId: id.optional(),
       expectedRevision: z.number().int().nonnegative().optional(),
       runId: id.optional(),
       restore: z.number().int().positive().optional(),
-      targetUrlId: z.string().optional(),
       cdpUrl: z.string().optional(),
       domains: z.array(z.string().min(1)).optional(),
+      postLoginUrl: z.string().optional(),
     })
     .strict(),
 }
@@ -170,9 +175,9 @@ const descriptions: Record<keyof typeof schema, string> = {
   bw_run: "Execute an automation (defaults to wait=true). Returns status, apiResult, runtimeOutputs, artifacts, and failure diagnosis when failed.",
   bw_runs: "List recent unified runs (step/workflow) or inspect a single run with its child steps by passing runId.",
   bw_diagnose: "Read structured failure diagnosis for a run or workflow run (reason, httpStatus, next action, evidence types, and optional failure ariaSnapshot).",
-  bw_playwright: "Thin ephemeral Playwright probe reusing workspace authProfiles. Navigate by url/targetUrlId and/or run raw Playwright TypeScript (page, context, expect, baseUrl), returning result plus ariaSnapshot(). Auto-closes after 3 min idle or before bw_run.",
+  bw_playwright: "Thin ephemeral Playwright probe reusing workspace authProfiles. Navigate by url (or authProfile's url) and/or run raw Playwright TypeScript (page, context, expect, baseUrl), returning result plus ariaSnapshot(). Auto-closes after 3 min idle or before bw_run.",
   bw_schedule: "Create, preview, pause, resume, reschedule or delete schedules for automations.",
-  bw_config: "Manage workspace target_urls, auth_profiles (list metadata or import_cdp from a local Chrome CDP port without exposing cookies), vision capability settings, and script releases (publish/rollback).",
+  bw_config: "Manage workspace auth_profiles (1:1 with URL; list/upsert/delete metadata or import_cdp from a local Chrome CDP port without exposing cookies), vision capability settings, and script releases (publish/rollback).",
 }
 
 const readOnlyTools = new Set(["bw_status", "bw_sdk", "bw_list", "bw_get", "bw_runs", "bw_diagnose"])
@@ -215,7 +220,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
           "/ready",
         )) as Record<string, unknown>
         const overview = (await api(project + "/automations")) as AutomationOverview
-        const targetUrls = (await api(project + "/target-urls")) as TargetUrl[]
+        const authProfiles = (await api(project + "/auth-profiles")) as AuthProfile[]
         return {
           projectId,
           ready,
@@ -228,7 +233,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
           counts: {
             automations: overview.automations.length,
             attention: overview.automations.filter((a) => a.needsAttention).length,
-            targetUrls: targetUrls.length,
+            authProfiles: authProfiles.length,
           },
         }
       }
@@ -324,46 +329,38 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
       }
       case "bw_config": {
         const input = schema.bw_config.parse(args)
-        if (input.target === "target_urls") {
-          if (input.action === "list") {
-            return { targetUrls: await api(project + "/target-urls") }
-          }
+        if (input.target === "auth_profiles") {
           if (input.action === "upsert") {
-            if (input.id) {
-              return {
-                targetUrl: await api(project + "/target-urls/" + encodeURIComponent(input.id), "PATCH", {
-                  label: input.label,
-                  url: input.url,
-                  needsStealth: input.needsStealth,
-                }),
-              }
-            }
-            if (!input.label || !input.url) throw new Error("target_urls upsert create requires label and url")
+            if (!input.id && !input.name) throw new Error("auth_profiles upsert create requires name")
             return {
-              targetUrl: await api(project + "/target-urls", "POST", {
-                label: input.label,
+              authProfile: await api(project + "/auth-profiles", "POST", {
+                id: input.id,
+                name: input.name,
+                description: input.description,
                 url: input.url,
                 needsStealth: input.needsStealth,
+                usePersistentProfile: input.usePersistentProfile,
+                sourceCaseId: input.sourceCaseId,
               }),
             }
           }
           if (input.action === "delete") {
-            if (!input.id) throw new Error("target_urls delete requires id")
-            await api(project + "/target-urls/" + encodeURIComponent(input.id), "DELETE")
+            if (!input.id) throw new Error("auth_profiles delete requires id")
+            await api(project + "/auth-profiles/" + encodeURIComponent(input.id), "DELETE")
             return { deleted: true, id: input.id }
           }
-          throw new Error("Unsupported action for target_urls: " + input.action)
-        }
-        if (input.target === "auth_profiles") {
           if (input.action === "import_cdp") {
             if (!input.id) throw new Error("auth_profiles import_cdp requires id (authProfileId)")
             return (await api(project + "/auth-profiles/" + encodeURIComponent(input.id) + "/import-cdp", "POST", {
-              targetUrlId: input.targetUrlId,
               cdpUrl: input.cdpUrl,
               domains: input.domains,
+              url: input.url,
+              postLoginUrl: input.postLoginUrl,
             })) as Record<string, unknown>
           }
-          if (input.action !== "list") throw new Error("auth_profiles supports action='list' or 'import_cdp'")
+          if (input.action !== "list") {
+            throw new Error("auth_profiles supports action='list', 'upsert', 'delete', or 'import_cdp'")
+          }
           const profiles = (await api(project + "/auth-profiles")) as AuthProfile[]
           // Never expose cookies or storageStateJson through MCP.
           return {
@@ -371,14 +368,15 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
               id: p.id,
               name: p.name,
               description: p.description,
+              url: p.url,
+              needsStealth: Boolean(p.needsStealth),
+              sourceCaseId: p.sourceCaseId,
               usePersistentProfile: p.usePersistentProfile,
-              states: (p.states ?? []).map((s) => ({
-                targetUrlId: s.targetUrlId,
-                hasSession: Boolean(s.storageStateJson),
-                lastRefreshedAt: s.lastRefreshedAt,
-                postLoginUrlAuto: s.postLoginUrlAuto,
-                postLoginUrlOverride: s.postLoginUrlOverride,
-              })),
+              hasSession: Boolean(p.storageStateJson),
+              lastRefreshedAt: p.lastRefreshedAt,
+              postLoginUrlAuto: p.postLoginUrlAuto,
+              postLoginUrlOverride: p.postLoginUrlOverride,
+              postLoginUrl: p.postLoginUrl,
             })),
           }
         }

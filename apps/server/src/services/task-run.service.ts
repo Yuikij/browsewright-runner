@@ -71,13 +71,12 @@ export class TaskRunService {
     }
   }
 
-  public createTaskRun(projectId: string, taskId: string, testBaseUrl: string, totalCount: number, targetUrlId?: string): TaskRun {
+  public createTaskRun(projectId: string, taskId: string, testBaseUrl: string, totalCount: number): TaskRun {
     return {
       id: createId("task_run"),
       projectId,
       taskId,
       status: "queued",
-      targetUrlId,
       testBaseUrl,
       totalCount,
       queuedCount: totalCount,
@@ -208,7 +207,8 @@ export class TaskRunService {
             projectId: opts.projectId,
             testCaseId: testCase.id,
             scriptId: testCase.latestScriptId,
-            targetUrlId: item.targetUrlId,
+            authProfileId: item.authProfileId,
+            url: item.url,
             taskRunId: taskRun.id,
             batchOrder: index + 1,
             scriptTimeoutMs: opts.scriptTimeoutMs,
@@ -289,12 +289,17 @@ export class TaskRunService {
     })()
   }
 
-  private resolveTargetUrlOrThrow(projectId: string, targetUrlId?: string): { id?: string; url: string } {
-    const resolved = this.db.resolveTargetUrl(projectId, targetUrlId)
-    if (!resolved) {
-      throw new Error("无法解析目标 URL：请先在项目设置中配置主域名或添加 TargetUrl。")
-    }
-    return resolved
+  private resolveTaskDisplayUrl(task: Task, projectId: string): string {
+    const firstItem = task.items[0]
+    if (firstItem?.url?.trim()) return firstItem.url.trim()
+    const firstCase = firstItem ? this.db.getTestCase(firstItem.caseId) : undefined
+    const effectiveAuthId = firstItem?.authProfileId === null ? undefined : (firstItem?.authProfileId ?? firstCase?.authProfileId)
+    const authProfile = effectiveAuthId ? this.db.getAuthProfile(effectiveAuthId) : undefined
+    const authOverridden = firstItem?.authProfileId !== undefined && firstItem?.authProfileId !== firstCase?.authProfileId
+    if (authOverridden && authProfile?.url?.trim()) return authProfile.url.trim()
+    if (firstCase?.url?.trim()) return firstCase.url.trim()
+    if (authProfile?.url?.trim()) return authProfile.url.trim()
+    return this.db.getProject(projectId)?.testBaseUrl?.trim() || ""
   }
 
   public pauseTaskRun(taskRunId: string): boolean {
@@ -490,8 +495,8 @@ export class TaskRunService {
     const resolvedItems = this.frozenItems.get(task) ?? this.resolveItems(task)
     this.frozenItems.set(task, resolvedItems)
 
-    const displayTarget = this.resolveTargetUrlOrThrow(opts.projectId, task.items[0]?.targetUrlId)
-    const taskRun = this.createTaskRun(opts.projectId, opts.taskId, displayTarget.url, resolvedItems.length, displayTarget.id)
+    const displayUrl = this.resolveTaskDisplayUrl(task, opts.projectId)
+    const taskRun = this.createTaskRun(opts.projectId, opts.taskId, displayUrl, resolvedItems.length)
     taskRun.scheduleTriggerId = opts.scheduleTriggerId
     taskRun.attemptNo = opts.attemptNo
     taskRun.parentTaskRunId = opts.parentTaskRunId

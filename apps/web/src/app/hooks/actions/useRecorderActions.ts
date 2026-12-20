@@ -21,7 +21,7 @@ export function useRecorderActions(params: WorkspaceActionParams) {
     loadTestCases,
   } = params
 
-  const startRecorder = async (targetUrlId: string) => {
+  const startRecorder = async (url?: string) => {
     if (!selectedProject || !selectedCase) return
 
     setBusy(true)
@@ -32,7 +32,7 @@ export function useRecorderActions(params: WorkspaceActionParams) {
         body: JSON.stringify({
           projectId: selectedProject.id,
           testCaseId: selectedCase.id,
-          targetUrlId,
+          url: url?.trim() || undefined,
         }),
       })
       setRecorderSessions((current) => [result.data, ...current.filter((item) => item.id !== result.data.id)])

@@ -82,11 +82,11 @@ export async function testWorkspace(base, legacy) {
     await page.getByText(/发布与版本/).click()
     await page.getByText(/请先单独运行最新脚本/).waitFor()
     await screenshot("releases")
-    for (const navLabel of ["自动化", "执行记录", "结果", "站点与登录", "数据与知识", "设置"]) {
+    for (const navLabel of ["自动化", "执行记录", "结果", "登录状态", "数据与知识", "设置"]) {
       await page.getByRole("navigation").getByRole("button", { name: navLabel, exact: true }).waitFor()
     }
-    await page.getByRole("navigation").getByRole("button", { name: "站点与登录", exact: true }).click()
-    await page.getByRole("tab", { name: "目标网址", exact: true }).click()
+    await page.getByRole("navigation").getByRole("button", { name: "登录状态", exact: true }).click()
+    assert.equal(await page.getByRole("tab", { name: "目标网址", exact: true }).count(), 0)
     await page.getByRole("navigation").getByRole("button", { name: "设置", exact: true }).click()
     await page.getByRole("tab", { name: "视觉与扩展", exact: true }).waitFor()
     await page.setViewportSize({ width: 375, height: 812 })

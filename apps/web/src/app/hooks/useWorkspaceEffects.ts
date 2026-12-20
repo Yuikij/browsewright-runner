@@ -22,7 +22,7 @@ export function useWorkspaceEffects(params: WorkspaceEffectsParams) {
   useRecorderStreams(params, projectSync)
 
   const {
-    selectedProject, lastTargetUrlId, setLastTargetUrlId, selectedTask,
+    selectedProject, selectedTask,
     setTaskForm, selectedCase, setCaseForm, activeRun, setActiveRun,
     loadRun, selectedProjectId, setTaskRuns,
     activeTaskRun, activeRecorderSession, setRecorderSessions,
@@ -33,20 +33,6 @@ export function useWorkspaceEffects(params: WorkspaceEffectsParams) {
   const rehydratedRef = useRef(false)
 
   useEffect(() => {
-    if (!selectedProject) return
-    const urls = selectedProject.targetUrls ?? []
-    const matched = lastTargetUrlId && urls.find((u) => u.id === lastTargetUrlId)
-    if (matched) return
-    const primary = urls.find((u) => u.isPrimary) ?? urls[0]
-    const nextId = primary?.id ?? ""
-    setLastTargetUrlId(nextId)
-    if (typeof window !== "undefined") {
-      if (nextId) localStorage.setItem("browsewright_last_target_url_id", nextId)
-      else localStorage.removeItem("browsewright_last_target_url_id")
-    }
-  }, [selectedProject?.id, selectedProject?.targetUrls, lastTargetUrlId, setLastTargetUrlId])
-
-  useEffect(() => {
     if (!selectedTask) return
     setTaskForm({
       id: selectedTask.id,
@@ -54,7 +40,8 @@ export function useWorkspaceEffects(params: WorkspaceEffectsParams) {
       description: selectedTask.description ?? "",
       items: selectedTask.items.map((item) => ({
         caseId: item.caseId,
-        targetUrlId: item.targetUrlId,
+        authProfileId: item.authProfileId,
+        url: item.url,
         onFailure: item.onFailure,
         when: item.when,
         continueSession: item.continueSession,
@@ -74,13 +61,14 @@ export function useWorkspaceEffects(params: WorkspaceEffectsParams) {
       purpose: selectedCase.purpose,
       dependencyCaseIds: selectedCase.dependencyCaseIds,
       authProfileId: selectedCase.authProfileId ?? undefined,
+      url: selectedCase.url ?? undefined,
+      needsStealth: Boolean(selectedCase.needsStealth),
       steps: selectedCase.steps.length ? selectedCase.steps : [""],
       expectedResult: selectedCase.expectedResult,
       testType: selectedCase.testType,
       bugId: selectedCase.bugId ?? "",
       note: selectedCase.note ?? "",
       aiScript: selectedCase.aiScript ?? "",
-      defaultTargetUrlId: selectedCase.defaultTargetUrlId ?? undefined,
       apiIntended: Boolean(selectedCase.apiIntended),
     })
   }, [selectedCase?.id, selectedCase, setCaseForm])

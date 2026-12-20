@@ -1,8 +1,8 @@
-import type { AuthLoginSandboxSession, AuthProfile, AuthProfileState } from "./auth-profile.js"
+import type { AuthLoginSandboxSession, AuthProfile } from "./auth-profile.js"
 import type { ScriptArtifact, TestCase, TestCaseType } from "./case.js"
 import type { CaseContract } from "./contract.js"
 import type { Identifier } from "./core.js"
-import type { Module, Project, TargetUrl } from "./project.js"
+import type { Module, Project } from "./project.js"
 import type { RecorderInteractionType, RecorderSession } from "./recorder.js"
 import type { ExecutionRun, ExecutionRunKind, TaskRun } from "./run.js"
 import type {
@@ -28,8 +28,10 @@ export interface StartRunRequest {
   projectId: Identifier
   testCaseId: Identifier
   scriptId: Identifier
-  /** 目标 URL（必须为项目下 TargetUrl 的 id）；省略则使用项目主域名。 */
-  targetUrlId?: Identifier
+  /** 可选 URL 覆盖；省略则按 authProfileId 覆盖 → 脚本 url → 登录态 url → 项目默认解析。 */
+  url?: string
+  /** 可选登录态覆盖（null = 不使用登录态）。 */
+  authProfileId?: Identifier | null
   kind?: ExecutionRunKind
   taskRunId?: Identifier
   batchOrder?: number
@@ -43,8 +45,10 @@ export interface StartVerificationRequest {
   projectId: Identifier
   testCaseId: Identifier
   scriptId: Identifier
-  /** 目标 URL（必须为项目下 TargetUrl 的 id）；省略则使用项目主域名。 */
-  targetUrlId?: Identifier
+  /** 可选 URL 覆盖。 */
+  url?: string
+  /** 可选登录态覆盖（null = 不使用登录态）。 */
+  authProfileId?: Identifier | null
 }
 
 export interface StartVerificationResponse {
@@ -74,8 +78,8 @@ export interface StartTaskRunResponse {
 export interface StartRecorderSessionRequest {
   projectId: Identifier
   testCaseId: Identifier
-  /** 目标 URL（必须为项目下 TargetUrl 的 id）；省略则使用项目主域名。 */
-  targetUrlId?: Identifier
+  /** 可选起始 URL 覆盖。 */
+  url?: string
 }
 
 export interface RecorderInteractionRequest {
@@ -107,13 +111,13 @@ export interface StopRecorderSessionResponse {
 export interface StartAuthLoginSandboxRequest {
   projectId: Identifier
   authProfileId: Identifier
-  /** 目标 URL（必须为项目下 TargetUrl 的 id）；省略则使用项目主域名。 */
-  targetUrlId?: Identifier
+  /** 可选起始 URL 覆盖（缺省使用 authProfile.url 或项目默认地址）。 */
+  url?: string
 }
 
 export interface SaveAuthLoginSandboxResponse {
   session: AuthLoginSandboxSession
-  state: AuthProfileState
+  profile: AuthProfile
 }
 
 export interface UpsertProjectRequest {
@@ -122,14 +126,6 @@ export interface UpsertProjectRequest {
   description: string
   testBaseUrl: string
   version: string
-}
-
-export interface UpsertTargetUrlRequest {
-  id?: Identifier
-  projectId: Identifier
-  label: string
-  url: string
-  needsStealth?: boolean
 }
 
 export interface UpsertModuleRequest {
@@ -148,7 +144,8 @@ export interface UpsertTestCaseRequest {
   purpose?: string
   dependencyCaseIds: Identifier[]
   authProfileId?: Identifier
-  defaultTargetUrlId?: Identifier
+  url?: string
+  needsStealth?: boolean
   steps: string[]
   expectedResult: string
   testType: TestCaseType
@@ -164,8 +161,10 @@ export interface UpsertTestCaseRequest {
 export interface InvokeCaseRequest {
   /** 外部调用方传入的入参（按 contract.params 校验）。 */
   params?: Record<string, unknown>
-  /** 目标 URL（项目下 TargetUrl 的 id）；省略则用用例默认 / 项目主域名。 */
-  targetUrlId?: Identifier
+  /** 可选 URL 覆盖。 */
+  url?: string
+  /** 可选登录态覆盖（null = 不使用登录态）。 */
+  authProfileId?: Identifier | null
 }
 
 export interface InvokeCaseResponse {
@@ -204,7 +203,12 @@ export interface UpsertAuthProfileRequest {
   projectId: Identifier
   name: string
   description?: string
-  sourceCaseId: Identifier
+  /** 该登录态绑定的站点/环境 URL（1:1）。 */
+  url?: string
+  /** 该身份默认是否使用反检测有头模式。 */
+  needsStealth?: boolean
+  /** 可选登录用例（CDP / 手动登录采集时可留空）。 */
+  sourceCaseId?: Identifier
   validationScriptId?: Identifier
   /** 持久 profile 模式（默认开）。缺省视为开。 */
   usePersistentProfile?: boolean
@@ -212,14 +216,9 @@ export interface UpsertAuthProfileRequest {
   prerequisiteAuthProfileIds?: Identifier[]
 }
 
-export interface RefreshAuthProfileStateRequest {
-  /** 通过对应登录用例跑一次，将 storageState 写入 (profile, targetUrl) 的状态行。 */
-  targetUrlId: Identifier
-}
-
 export interface RefreshAuthProfileStateResponse {
   runId: Identifier
-  targetUrlId: Identifier
+  testBaseUrl: string
 }
 
 export interface UpdateAuthProfilePostLoginUrlRequest {
@@ -229,14 +228,12 @@ export interface UpdateAuthProfilePostLoginUrlRequest {
 
 /**
  * 外部采集的登录态导入请求：把用户在「自己真浏览器」里采集到的 storageState
- * （cookies + localStorage，Playwright 兼容格式）直接写入 (profile, targetUrl) 行。
- * 用于强风控站点（如淘宝详情页）——这些站点对机房 IP / 沙盒环境会触发 punish，
- * 但对用户本机的住宅 IP + 真实指纹放行，因此在本机采集是最可靠的路径。
+ * （cookies + localStorage，Playwright 兼容格式）直接写入 AuthProfile。
  */
 export interface ImportAuthProfileStateRequest {
   projectId: Identifier
-  /** 目标 URL 行；省略则落到项目主域名对应的行。 */
-  targetUrlId?: Identifier
+  /** 可选更新该登录态绑定的 URL（若原本为空会自动填充）。 */
+  url?: string
   /** Playwright storageState JSON 字符串（{ cookies, origins }）。 */
   storageStateJson: string
   /** 采集时浏览器停留的 URL，会写入 post_login_url_auto，便于后续回放落点。 */
@@ -253,8 +250,6 @@ export interface DashboardData {
   runs: ExecutionRun[]
   taskRuns: TaskRun[]
   recorderSessions: RecorderSession[]
-  /** 项目 → URL 列表（每个项目对应若干 TargetUrl）。 */
-  targetUrlsByProject?: Record<Identifier, TargetUrl[]>
   /** 项目 → ScheduleTrigger 列表。 */
   scheduleTriggersByProject?: Record<Identifier, ScheduleTrigger[]>
 }

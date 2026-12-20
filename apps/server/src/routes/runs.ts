@@ -33,7 +33,8 @@ export async function runsRoutes(app: FastifyInstance) {
         projectId: z.string(),
         testCaseId: z.string(),
         scriptId: z.string(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
+        authProfileId: z.string().nullable().optional(),
         kind: z.enum(["execution", "verification", "temporary"]).optional(),
         taskRunId: z.string().optional(),
         batchOrder: z.number().int().optional(),
@@ -63,7 +64,8 @@ export async function runsRoutes(app: FastifyInstance) {
         projectId: z.string(),
         testCaseId: z.string(),
         scriptId: z.string(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
+        authProfileId: z.string().nullable().optional(),
       })
       .parse(request.body) as StartVerificationRequest
 

@@ -45,8 +45,8 @@ export const upsertRun = (db: DatabaseSync, run: ExecutionRun) => {
         INSERT OR REPLACE INTO runs (
           id, project_id, run_type, parent_run_id, automation_id, test_case_id, script_id, kind, batch_order, status, started_at, finished_at, current_viewport, live_viewport, pending_human_handoff,
           orchestration_phase, current_precondition_case_id, completed_precondition_case_ids, precondition_summary, runtime_outputs, api_result, summary_json,
-          logs, steps, artifacts, test_base_url, target_url_id
-        ) VALUES (?, ?, 'step', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+          logs, steps, artifacts, test_base_url
+        ) VALUES (?, ?, 'step', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
       `).run(
     run.id,
     run.projectId,
@@ -72,7 +72,6 @@ export const upsertRun = (db: DatabaseSync, run: ExecutionRun) => {
     JSON.stringify(run.steps),
     JSON.stringify(run.artifacts),
     run.testBaseUrl,
-    run.targetUrlId ?? null,
   )
 }
 
@@ -142,8 +141,8 @@ export const upsertTaskRun = (db: DatabaseSync, taskRun: TaskRun) => {
         id, project_id, run_type, parent_run_id, automation_id, test_case_id, script_id, kind, batch_order,
         status, started_at, finished_at, current_viewport, live_viewport, pending_human_handoff,
         orchestration_phase, current_precondition_case_id, completed_precondition_case_ids, precondition_summary,
-        runtime_outputs, api_result, summary_json, logs, steps, artifacts, test_base_url, target_url_id
-      ) VALUES (?, ?, 'workflow', NULL, ?, NULL, NULL, 'execution', NULL, ?, ?, ?, '', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', '[]', ?, ?)
+        runtime_outputs, api_result, summary_json, logs, steps, artifacts, test_base_url
+      ) VALUES (?, ?, 'workflow', NULL, ?, NULL, NULL, 'execution', NULL, ?, ?, ?, '', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', '[]', ?)
     `).run(
     taskRun.id,
     taskRun.projectId,
@@ -154,7 +153,6 @@ export const upsertTaskRun = (db: DatabaseSync, taskRun: TaskRun) => {
     JSON.stringify(summary),
     JSON.stringify(taskRun.logs),
     taskRun.testBaseUrl,
-    taskRun.targetUrlId ?? null,
   )
 }
 

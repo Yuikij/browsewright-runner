@@ -1,12 +1,10 @@
 import type {
   AuthProfile,
-  AuthProfileState,
   ExecutionRun,
   Module,
   Project,
   ScheduleTrigger,
   ScriptArtifact,
-  TargetUrl,
   Task,
   TaskItem,
   TaskModeConfig,
@@ -54,7 +52,8 @@ export interface TestCaseRow {
   contract: string | null
   api_intended: number | null
   api_enabled: number | null
-  target_url_id: string | null
+  url: string | null
+  needs_stealth: number | null
   latest_script_id: string | null
   last_verified_run_id: string | null
   last_verified_status: string | null
@@ -69,33 +68,18 @@ export interface AuthProfileRow {
   project_id: string
   name: string
   description: string | null
-  source_case_id: string
+  url: string | null
+  needs_stealth: number | null
+  source_case_id: string | null
   validation_script_id: string | null
   validation_script: string | null
   validation_script_generated_at: string | null
-  use_persistent_profile: number | null
-  prerequisite_auth_profile_ids: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface AuthProfileStateRow {
-  auth_profile_id: string
-  target_url_id: string
   storage_state_json: string | null
   last_refreshed_at: string | null
-  updated_at: string
   post_login_url_auto: string | null
   post_login_url_override: string | null
-}
-
-export interface TargetUrlRow {
-  id: string
-  project_id: string
-  label: string
-  url: string
-  is_primary: number
-  needs_stealth: number | null
+  use_persistent_profile: number | null
+  prerequisite_auth_profile_ids: string | null
   created_at: string
   updated_at: string
 }
@@ -167,7 +151,6 @@ export interface RunRow {
   steps: string
   artifacts: string
   test_base_url?: string
-  target_url_id?: string | null
 }
 
 export const mapProject = (
@@ -177,7 +160,6 @@ export const mapProject = (
     totalScripts: number
     lastRunStatus: Project["summary"]["lastRunStatus"]
   },
-  targetUrls: TargetUrl[] = [],
 ): Project => ({
   id: row.id,
   name: row.name,
@@ -187,28 +169,6 @@ export const mapProject = (
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   summary: counts,
-  targetUrls,
-})
-
-export const mapTargetUrl = (row: TargetUrlRow): TargetUrl => ({
-  id: row.id,
-  projectId: row.project_id,
-  label: row.label,
-  url: row.url,
-  isPrimary: row.is_primary === 1,
-  needsStealth: row.needs_stealth === 1,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-})
-
-export const mapAuthProfileState = (row: AuthProfileStateRow): AuthProfileState => ({
-  authProfileId: row.auth_profile_id,
-  targetUrlId: row.target_url_id,
-  storageStateJson: decryptStoredText(row.storage_state_json) ?? undefined,
-  lastRefreshedAt: row.last_refreshed_at ?? undefined,
-  updatedAt: row.updated_at,
-  postLoginUrlAuto: row.post_login_url_auto ?? undefined,
-  postLoginUrlOverride: row.post_login_url_override ?? undefined,
 })
 
 export const mapModule = (row: ModuleRow): Module => ({
@@ -237,7 +197,8 @@ export const mapTestCase = (row: TestCaseRow): TestCase => ({
   contract: parseJson(row.contract, undefined as TestCase["contract"]),
   apiIntended: row.api_intended === 1,
   apiEnabled: row.api_enabled === 1,
-  defaultTargetUrlId: row.target_url_id ?? undefined,
+  url: row.url?.trim() || undefined,
+  needsStealth: row.needs_stealth === 1,
   latestScriptId: row.latest_script_id ?? undefined,
   lastVerifiedRunId: row.last_verified_run_id ?? undefined,
   lastVerifiedStatus: (row.last_verified_status as TestCase["lastVerifiedStatus"]) ?? undefined,
@@ -247,22 +208,33 @@ export const mapTestCase = (row: TestCaseRow): TestCase => ({
   updatedAt: row.updated_at ?? undefined,
 })
 
-export const mapAuthProfile = (row: AuthProfileRow, states: AuthProfileState[] = []): AuthProfile => ({
-  id: row.id,
-  projectId: row.project_id,
-  name: row.name,
-  description: row.description ?? undefined,
-  sourceCaseId: row.source_case_id,
-  validationScriptId: row.validation_script_id ?? undefined,
-  validationScript: row.validation_script ?? undefined,
-  validationScriptGeneratedAt: row.validation_script_generated_at ?? undefined,
-  states,
-  // 默认开：列为 NULL（老库迁移前）或 1 都视为开，仅显式 0 为关。
-  usePersistentProfile: row.use_persistent_profile !== 0,
-  prerequisiteAuthProfileIds: parseJson(row.prerequisite_auth_profile_ids, [] as string[]),
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-})
+export const mapAuthProfile = (row: AuthProfileRow): AuthProfile => {
+  const url = row.url?.trim() ?? ""
+  const postLoginUrlAuto = row.post_login_url_auto ?? undefined
+  const postLoginUrlOverride = row.post_login_url_override ?? undefined
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    name: row.name,
+    description: row.description ?? undefined,
+    url,
+    needsStealth: row.needs_stealth === 1,
+    sourceCaseId: row.source_case_id?.trim() || undefined,
+    validationScriptId: row.validation_script_id ?? undefined,
+    validationScript: row.validation_script ?? undefined,
+    validationScriptGeneratedAt: row.validation_script_generated_at ?? undefined,
+    storageStateJson: decryptStoredText(row.storage_state_json) ?? undefined,
+    lastRefreshedAt: row.last_refreshed_at ?? undefined,
+    postLoginUrlAuto,
+    postLoginUrlOverride,
+    postLoginUrl: postLoginUrlOverride ?? postLoginUrlAuto ?? (url || undefined),
+    // 默认开：列为 NULL（老库迁移前）或 1 都视为开，仅显式 0 为关。
+    usePersistentProfile: row.use_persistent_profile !== 0,
+    prerequisiteAuthProfileIds: parseJson(row.prerequisite_auth_profile_ids, [] as string[]),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
 
 export const mapTask = (row: TaskRow): Task => ({
   id: row.id,
@@ -327,7 +299,6 @@ export const mapRun = (row: RunRow): ExecutionRun => ({
   logs: parseJson(row.logs, [] as string[]),
   steps: parseJson(row.steps, [] as ExecutionRun["steps"]),
   artifacts: parseJson(row.artifacts, [] as ExecutionRun["artifacts"]),
-  targetUrlId: row.target_url_id ?? undefined,
   testBaseUrl: row.test_base_url ?? "",
 })
 
@@ -346,7 +317,6 @@ export const mapWorkflowRunAsTaskRun = (row: RunRow): TaskRun => {
     projectId: row.project_id,
     taskId: summary.taskId ?? row.automation_id ?? "",
     status: row.status as TaskRun["status"],
-    targetUrlId: row.target_url_id ?? undefined,
     testBaseUrl: row.test_base_url ?? "",
     totalCount: summary.totalCount ?? 0,
     queuedCount: summary.queuedCount ?? 0,
@@ -378,7 +348,6 @@ export const mapUnifiedRun = (row: RunRow): UnifiedRun => ({
   startedAt: row.started_at,
   finishedAt: row.finished_at ?? undefined,
   testBaseUrl: row.test_base_url ?? "",
-  targetUrlId: row.target_url_id ?? undefined,
   logs: parseJson(row.logs, [] as string[]),
   steps: row.run_type === "step" ? parseJson(row.steps, [] as ExecutionRun["steps"]) : undefined,
   artifacts: row.run_type === "step" ? parseJson(row.artifacts, [] as ExecutionRun["artifacts"]) : undefined,

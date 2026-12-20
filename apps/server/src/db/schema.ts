@@ -38,6 +38,8 @@ export const createBaseSchema = (db: DatabaseSync) => {
       purpose TEXT NOT NULL,
       dependency_case_ids TEXT NOT NULL DEFAULT '[]',
       auth_profile_id TEXT,
+      url TEXT,
+      needs_stealth INTEGER NOT NULL DEFAULT 0,
       steps TEXT NOT NULL,
       expected_result TEXT NOT NULL,
       test_type TEXT NOT NULL,
@@ -47,7 +49,6 @@ export const createBaseSchema = (db: DatabaseSync) => {
       contract TEXT,
       api_intended INTEGER NOT NULL DEFAULT 0,
       api_enabled INTEGER NOT NULL DEFAULT 0,
-      target_url_id TEXT,
       latest_script_id TEXT,
       last_verified_run_id TEXT,
       last_verified_status TEXT,
@@ -96,7 +97,6 @@ export const createBaseSchema = (db: DatabaseSync) => {
       steps TEXT NOT NULL DEFAULT '[]',
       artifacts TEXT NOT NULL DEFAULT '[]',
       test_base_url TEXT NOT NULL DEFAULT '',
-      target_url_id TEXT,
       FOREIGN KEY(project_id) REFERENCES projects(id)
     );
 
@@ -138,40 +138,21 @@ export const createBaseSchema = (db: DatabaseSync) => {
       project_id TEXT NOT NULL,
       name TEXT NOT NULL,
       description TEXT,
-      source_case_id TEXT NOT NULL,
+      url TEXT NOT NULL DEFAULT '',
+      needs_stealth INTEGER NOT NULL DEFAULT 0,
+      source_case_id TEXT,
       validation_script_id TEXT,
       validation_script TEXT,
       validation_script_generated_at TEXT,
-      use_persistent_profile INTEGER NOT NULL DEFAULT 1,
-      prerequisite_auth_profile_ids TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY(project_id) REFERENCES projects(id),
-      FOREIGN KEY(source_case_id) REFERENCES test_cases(id)
-    );
-
-    CREATE TABLE IF NOT EXISTS target_urls (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL,
-      label TEXT NOT NULL,
-      url TEXT NOT NULL,
-      is_primary INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
-    );
-
-    CREATE TABLE IF NOT EXISTS auth_profile_states (
-      auth_profile_id TEXT NOT NULL,
-      target_url_id TEXT NOT NULL,
       storage_state_json TEXT,
       last_refreshed_at TEXT,
       post_login_url_auto TEXT,
       post_login_url_override TEXT,
+      use_persistent_profile INTEGER NOT NULL DEFAULT 1,
+      prerequisite_auth_profile_ids TEXT,
+      created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      PRIMARY KEY(auth_profile_id, target_url_id),
-      FOREIGN KEY(auth_profile_id) REFERENCES auth_profiles(id) ON DELETE CASCADE,
-      FOREIGN KEY(target_url_id) REFERENCES target_urls(id) ON DELETE CASCADE
+      FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS schedule_triggers (
@@ -204,9 +185,7 @@ export const createBaseSchema = (db: DatabaseSync) => {
     CREATE INDEX IF NOT EXISTS idx_modules_project_id ON modules(project_id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_test_cases_project_case_code ON test_cases(project_id, case_code);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_modules_project_name ON modules(project_id, name);
-    CREATE INDEX IF NOT EXISTS idx_target_urls_project_id ON target_urls(project_id);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_target_urls_project_url ON target_urls(project_id, url);
-    CREATE INDEX IF NOT EXISTS idx_auth_profile_states_target_url ON auth_profile_states(target_url_id);
+    CREATE INDEX IF NOT EXISTS idx_auth_profiles_project_id ON auth_profiles(project_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_triggers_project_id ON schedule_triggers(project_id);
     CREATE INDEX IF NOT EXISTS idx_schedule_triggers_task_id ON schedule_triggers(task_id);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);

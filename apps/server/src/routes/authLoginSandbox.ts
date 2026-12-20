@@ -30,7 +30,7 @@ export async function authLoginSandboxRoutes(app: FastifyInstance) {
       .object({
         projectId: z.string(),
         authProfileId: z.string(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
       })
       .parse(request.body) as StartAuthLoginSandboxRequest
 

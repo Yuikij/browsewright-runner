@@ -34,7 +34,7 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
   if (existing) {
     db.prepare(`
           UPDATE test_cases
-          SET project_id = ?, case_code = ?, module_name = ?, module_id = ?, purpose = ?, dependency_case_ids = ?, auth_profile_id = ?, target_url_id = ?, steps = ?,
+          SET project_id = ?, case_code = ?, module_name = ?, module_id = ?, purpose = ?, dependency_case_ids = ?, auth_profile_id = ?, url = ?, needs_stealth = ?, steps = ?,
               expected_result = ?, test_type = ?, bug_id = ?, note = ?, ai_script = ?, contract = ?, api_intended = ?, api_enabled = ?, last_verified_run_id = ?, last_verified_status = ?, last_verified_at = ?, updated_at = ?
           WHERE id = ?
         `).run(
@@ -45,7 +45,8 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
       input.purpose ?? "",
       JSON.stringify(input.dependencyCaseIds ?? []),
       input.authProfileId ?? null,
-      input.defaultTargetUrlId ?? null,
+      input.url?.trim() || null,
+      input.needsStealth ? 1 : 0,
       JSON.stringify(input.steps),
       input.expectedResult,
       input.testType,
@@ -64,9 +65,9 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
   } else {
     db.prepare(`
           INSERT INTO test_cases (
-            id, project_id, case_code, module_name, module_id, purpose, dependency_case_ids, auth_profile_id, target_url_id, steps, expected_result,
+            id, project_id, case_code, module_name, module_id, purpose, dependency_case_ids, auth_profile_id, url, needs_stealth, steps, expected_result,
             test_type, bug_id, note, ai_script, contract, api_intended, api_enabled, latest_script_id, last_verified_run_id, last_verified_status, last_verified_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
       input.id,
       input.projectId,
@@ -76,7 +77,8 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
       input.purpose ?? "",
       JSON.stringify(input.dependencyCaseIds ?? []),
       input.authProfileId ?? null,
-      input.defaultTargetUrlId ?? null,
+      input.url?.trim() || null,
+      input.needsStealth ? 1 : 0,
       JSON.stringify(input.steps),
       input.expectedResult,
       input.testType,

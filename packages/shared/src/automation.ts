@@ -45,7 +45,6 @@ export interface FailureDiagnosis {
 export interface DiagnosticStep {
   runId: string
   caseId: string
-  targetUrlId?: string
   diagnosis?: FailureDiagnosis
 }
 
@@ -64,7 +63,8 @@ export interface AutomationDetail {
   contract?: CaseContract
   apiIntended?: boolean
   apiEnabled?: boolean
-  targetUrlId?: string
+  url?: string
+  needsStealth?: boolean
   authProfileId?: string
   releases?: { revision: number; runId: string; scriptId?: string; sourceRevision?: number | null; createdAt: string }[]
   verifiedRunId?: string | null
@@ -91,7 +91,8 @@ export interface UpsertAutomationRequest {
   description?: string
   /** Script fields (kind="script") */
   code?: string
-  targetUrlId?: string | null
+  url?: string | null
+  needsStealth?: boolean
   authProfileId?: string | null
   contract?: CaseContract
   apiEnabled?: boolean
@@ -128,7 +129,6 @@ export interface UnifiedRun {
   startedAt: string
   finishedAt?: string
   testBaseUrl: string
-  targetUrlId?: string
   logs: string[]
   steps?: ExecutionStep[]
   artifacts?: RunArtifact[]

@@ -24,7 +24,7 @@ interface BwVisionAnalyzeOptions {
 }
 
 declare const bw: {
-  /** Base URL resolved for this run (TargetUrl or project default). */
+  /** Base URL resolved for this run (step url, authProfile url, script url, or workspace default). */
   readonly baseUrl: string
   /** Record a named business step with automatic start/pass/fail screenshots. */
   step<T>(title: string, fn: () => Promise<T>): Promise<T>

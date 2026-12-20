@@ -23,7 +23,6 @@ export function CasesSection({ controller }: CasesSectionProps) {
     busy,
     setCaseForm,
     setSelectedCaseId,
-    lastTargetUrlId,
     activeRun,
     setActiveRun,
     setWorkbenchVerificationRunId,
@@ -35,7 +34,7 @@ export function CasesSection({ controller }: CasesSectionProps) {
   const [activeTab, setActiveTab] = useState<"info" | "script" | "history" | "api">("info")
   const [copied, setCopied] = useState(false)
   const [quickRunHumanInput, setQuickRunHumanInput] = useState("")
-  const [quickRunTargetUrlId, setQuickRunTargetUrlId] = useState("")
+  const [quickRunUrl, setQuickRunUrl] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
 
   const isDrawerOpen = isEditing || !!selectedCase
@@ -57,15 +56,8 @@ export function CasesSection({ controller }: CasesSectionProps) {
   }, [selectedCase?.id, lastSelectedCaseId])
 
   useEffect(() => {
-    if (!selectedProject) return
-    const targetUrls = selectedProject.targetUrls ?? []
-    if (lastTargetUrlId && targetUrls.some((u) => u.id === lastTargetUrlId)) {
-      setQuickRunTargetUrlId(lastTargetUrlId)
-      return
-    }
-    const primary = targetUrls.find((u) => u.isPrimary) ?? targetUrls[0]
-    setQuickRunTargetUrlId(primary?.id ?? "")
-  }, [lastTargetUrlId, selectedProject, selectedCase?.id])
+    setQuickRunUrl(selectedCase?.url ?? "")
+  }, [selectedCase?.id, selectedCase?.url])
 
   const filteredCases = useMemo(() => {
     if (!searchQuery) return testCases
@@ -128,8 +120,8 @@ export function CasesSection({ controller }: CasesSectionProps) {
     setActiveTab,
     copied,
     setCopied,
-    quickRunTargetUrlId,
-    setQuickRunTargetUrlId,
+    quickRunUrl,
+    setQuickRunUrl,
     quickRunHumanInput,
     setQuickRunHumanInput,
     temporaryRun,

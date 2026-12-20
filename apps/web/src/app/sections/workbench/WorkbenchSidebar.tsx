@@ -5,15 +5,14 @@ import type { ReadyWorkspaceController } from "../../useWorkspaceController"
 
 export type WorkbenchSidebarProps = {
   controller: ReadyWorkspaceController
-  targetUrlId: string
-  setTargetUrlId: (id: string) => void
+  url: string
+  setUrl: (url: string) => void
 }
 
-export function WorkbenchSidebar({ controller, targetUrlId, setTargetUrlId }: WorkbenchSidebarProps) {
+export function WorkbenchSidebar({ controller, url, setUrl }: WorkbenchSidebarProps) {
   const {
     testCases,
     selectedCase,
-    selectedProject,
     scripts,
     selectedScript,
     setSelectedCaseId,
@@ -21,7 +20,6 @@ export function WorkbenchSidebar({ controller, targetUrlId, setTargetUrlId }: Wo
     selectedCaseId,
     activeRecorderSession,
   } = controller
-  const targetUrls = selectedProject.targetUrls ?? []
   const recorderRunning = activeRecorderSession?.status === "running" || activeRecorderSession?.status === "starting"
 
   return (
@@ -42,19 +40,13 @@ export function WorkbenchSidebar({ controller, targetUrlId, setTargetUrlId }: Wo
       </div>
 
       <div className="space-y-1.5">
-        <label className="text-[11px] font-semibold text-muted-foreground">{t("wb.selectTargetUrl")}</label>
-        <select
-          className="h-9 w-full rounded-xl border border-border/60 bg-background px-2.5 text-xs text-foreground"
-          value={targetUrlId}
-          onChange={(e) => setTargetUrlId(e.target.value)}
-        >
-          <option value="">{t("wb.selectTargetUrl")}</option>
-          {targetUrls.map((url) => (
-            <option key={url.id} value={url.id}>
-              {url.label} · {url.url}
-            </option>
-          ))}
-        </select>
+        <label className="text-[11px] font-semibold text-muted-foreground">起始 URL（可选覆盖）</label>
+        <input
+          className="h-9 w-full rounded-xl border border-border/60 bg-background px-2.5 font-mono text-xs text-foreground"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="留空自动使用脚本 / 登录态默认 URL"
+        />
       </div>
 
       {selectedCase && (

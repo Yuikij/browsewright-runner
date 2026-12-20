@@ -21,10 +21,9 @@ const translateRunPhase = (phase?: any) => {
 }
 
 export function CaseDetails(props: CaseDetailsProps) {
-  const { controller, setIsEditing, activeTab, setActiveTab, copied, setCopied, quickRunTargetUrlId, setQuickRunTargetUrlId, quickRunHumanInput, setQuickRunHumanInput, temporaryRun, temporaryReplayVideo, caseRuns, handleDeleteCase } = props
+  const { controller, setIsEditing, activeTab, setActiveTab, copied, setCopied, quickRunUrl, setQuickRunUrl, quickRunHumanInput, setQuickRunHumanInput, temporaryRun, temporaryReplayVideo, caseRuns, handleDeleteCase } = props
   const {
     selectedCase,
-    selectedProject,
     selectedScript,
     selectedCaseDependencies,
     projects,
@@ -39,7 +38,6 @@ export function CaseDetails(props: CaseDetailsProps) {
   if (!selectedCase) return null
 
   const hasScript = !!selectedCase?.latestScriptId || !!selectedCase?.aiScript || !!selectedScript?.code
-  const targetUrls = selectedProject?.targetUrls ?? []
 
   return (
     <div className="space-y-6">
@@ -87,22 +85,18 @@ export function CaseDetails(props: CaseDetailsProps) {
           <div className="flex-1 min-w-[240px]">
             <div className="flex items-center gap-2">
               <Globe aria-hidden="true" size={15} className="text-sm text-primary select-none"/>
-              <select
+              <input
                 className={`${inputClassName} h-8 text-xs font-mono bg-background/50 border-primary/10`}
-                value={quickRunTargetUrlId}
-                onChange={(e) => setQuickRunTargetUrlId(e.target.value)}
-              >
-                <option value="">{t("cases.selectTargetUrl")}</option>
-                {targetUrls.map((u) => (
-                  <option key={u.id} value={u.id}>{u.label} · {u.url}</option>
-                ))}
-              </select>
+                value={quickRunUrl}
+                onChange={(e) => setQuickRunUrl(e.target.value)}
+                placeholder="可选 URL 覆盖（留空自动使用脚本 / 登录态默认 URL）"
+              />
             </div>
           </div>
           <Button
             size="sm"
-            disabled={busy || !hasScript || !quickRunTargetUrlId}
-            onClick={() => startRun(quickRunTargetUrlId)}
+            disabled={busy || !hasScript}
+            onClick={() => startRun(quickRunUrl || undefined)}
           >
             <Play aria-hidden="true" size={15} className="text-sm"/>
             {t("cases.tempRun")}
@@ -450,7 +444,7 @@ export function CaseDetails(props: CaseDetailsProps) {
         )}
 
         {activeTab === "api" && (
-          <CaseApiPanel selectedCase={selectedCase} targetUrls={targetUrls} />
+          <CaseApiPanel selectedCase={selectedCase} />
         )}
       </div>
     </div>

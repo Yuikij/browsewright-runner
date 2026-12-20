@@ -109,33 +109,6 @@ export async function projectsRoutes(app: FastifyInstance) {
     return { data: await store.listRecorderSessions(params.projectId) }
   })
 
-  // ----- TargetUrls (项目网址管理) -----
-  app.get("/projects/:projectId/target-urls", async (request) => {
-    const params = z.object({ projectId: z.string() }).parse(request.params)
-    return { data: await store.listTargetUrls(params.projectId) }
-  })
-
-  app.post("/projects/:projectId/target-urls", async (request) => {
-    const params = z.object({ projectId: z.string() }).parse(request.params)
-    const body = z.object({ label: z.string().min(1), url: z.string().min(1), needsStealth: z.boolean().optional() }).parse(request.body)
-    return { data: await store.createTargetUrl({ projectId: params.projectId, label: body.label, url: body.url, needsStealth: body.needsStealth }) }
-  })
-
-  app.patch("/target-urls/:targetUrlId", async (request) => {
-    const params = z.object({ targetUrlId: z.string() }).parse(request.params)
-    const body = z.object({ label: z.string().optional(), url: z.string().optional(), needsStealth: z.boolean().optional() }).parse(request.body)
-    return { data: await store.updateTargetUrl(params.targetUrlId, body) }
-  })
-
-  app.delete("/target-urls/:targetUrlId", async (request) => {
-    const params = z.object({ targetUrlId: z.string() }).parse(request.params)
-    await wrapDeleteOperation(
-      () => store.deleteTargetUrl(params.targetUrlId),
-      "无法删除该目标URL：该URL正在被其他资源引用（如测试用例、登录态配置等）。请先解除相关引用后再删除。"
-    )
-    return { data: true }
-  })
-
   app.post("/projects/:projectId/test-cases", async (request): Promise<ApiEnvelope<TestCase | undefined>> => {
     const params = z.object({ projectId: z.string() }).parse(request.params)
     const body = z
@@ -147,6 +120,8 @@ export async function projectsRoutes(app: FastifyInstance) {
         purpose: z.string().optional().default(""),
         dependencyCaseIds: z.array(z.string()).default([]),
         authProfileId: z.string().optional(),
+        url: z.string().optional(),
+        needsStealth: z.boolean().optional(),
         steps: z.array(z.string().min(1)).min(1),
         expectedResult: z.string().min(1),
         testType: z.enum(["functional", "regression", "smoke"]),

@@ -114,8 +114,8 @@ export function AutomationsSection({ controller: c }: { controller: ReadyWorkspa
           <h3 className="font-semibold">{t("home.firstCase")}</h3>
           <p className="mt-2 text-sm text-muted-foreground">{t("home.firstHint")}</p>
           <div className="mt-5 flex flex-wrap gap-3">
-            <Button variant="ghost" onClick={() => c.setActiveSection("targetUrls")}>
-              {t("nav.targetUrls")}
+            <Button variant="ghost" onClick={() => c.setActiveSection("authProfiles")}>
+              {t("nav.authProfiles")}
             </Button>
             <Button variant="ghost" onClick={() => c.setActiveSection("workbench")}>
               {t("nav.workbench")}
@@ -215,7 +215,6 @@ export function AutomationsSection({ controller: c }: { controller: ReadyWorkspa
                                 projectId: project,
                                 testCaseId: tc.id,
                                 scriptId: tc.latestScriptId,
-                                targetUrlId: tc.defaultTargetUrlId,
                               }),
                             })
                             window.location.hash =
