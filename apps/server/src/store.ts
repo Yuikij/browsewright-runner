@@ -10,6 +10,7 @@ import { RunStateService } from "./services/run-state.service.js"
 import { TaskRunService } from "./services/task-run.service.js"
 import { RecorderService } from "./services/recorder.service.js"
 import { AuthLoginSandboxService } from "./services/auth-login-sandbox.service.js"
+import { captureStorageStateFromCdp } from "./services/cdp-import.js"
 import { SchedulerService } from "./services/scheduler.service.js"
 import { AutomationService } from "./services/automation.service.js"
 import { TaskControlRegistry } from "./services/task-control.js"
@@ -258,6 +259,42 @@ class PersistentStore {
       input.storageStateJson,
       postLoginUrl ? postLoginUrl : null,
     )
+  }
+
+  async importAuthProfileStateFromCdp(
+    profileId: string,
+    input: { projectId: string; targetUrlId?: string; cdpUrl?: string; domains?: string[]; postLoginUrl?: string },
+  ) {
+    const profile = this.db.getAuthProfile(profileId)
+    if (!profile) throw Object.assign(new Error("Auth profile not found"), { statusCode: 404 })
+    if (profile.projectId !== input.projectId) {
+      throw Object.assign(new Error("登录态配置不属于该项目，请刷新页面后重试。"), { statusCode: 403 })
+    }
+    const resolved = this.db.resolveTargetUrl(input.projectId, input.targetUrlId)
+    if (!resolved?.id) {
+      throw Object.assign(new Error("无法解析目标 URL：请先在项目设置中配置主域名或选择有效的 TargetUrl。"), {
+        statusCode: 400,
+      })
+    }
+    const captured = await captureStorageStateFromCdp({
+      cdpUrl: input.cdpUrl?.trim() || "http://127.0.0.1:9222",
+      targetUrl: resolved.url,
+      domains: input.domains,
+    })
+    const state = await this.importAuthProfileState(profileId, {
+      projectId: input.projectId,
+      targetUrlId: resolved.id,
+      storageStateJson: captured.storageStateJson,
+      postLoginUrl: input.postLoginUrl ?? captured.postLoginUrl,
+    })
+    return {
+      state,
+      targetUrlId: resolved.id,
+      cookieCount: captured.cookieCount,
+      originCount: captured.originCount,
+      domains: captured.domains,
+      postLoginUrl: state.postLoginUrlOverride ?? state.postLoginUrlAuto,
+    }
   }
 
   async startRefreshAuthProfileState(profileId: string, targetUrlId: string) {

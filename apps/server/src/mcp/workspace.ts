@@ -124,7 +124,7 @@ const schema = {
   bw_config: z
     .object({
       target: z.enum(["target_urls", "auth_profiles", "vision", "release"]),
-      action: z.enum(["list", "upsert", "delete", "get", "set", "test", "publish", "rollback"]),
+      action: z.enum(["list", "upsert", "delete", "get", "set", "test", "publish", "rollback", "import_cdp"]),
       id: z.string().optional(),
       label: z.string().optional(),
       url: z.string().optional(),
@@ -134,6 +134,9 @@ const schema = {
       expectedRevision: z.number().int().nonnegative().optional(),
       runId: id.optional(),
       restore: z.number().int().positive().optional(),
+      targetUrlId: z.string().optional(),
+      cdpUrl: z.string().optional(),
+      domains: z.array(z.string().min(1)).optional(),
     })
     .strict(),
 }
@@ -149,7 +152,7 @@ const descriptions: Record<keyof typeof schema, string> = {
   bw_runs: "List recent unified runs (step/workflow) or inspect a single run with its child steps by passing runId.",
   bw_diagnose: "Read structured failure diagnosis for a run or workflow run (reason, httpStatus, next action, evidence types).",
   bw_schedule: "Create, preview, pause, resume, reschedule or delete schedules for automations.",
-  bw_config: "Manage workspace target_urls, auth_profiles metadata (read-only, no cookies), vision capability settings, and script releases (publish/rollback).",
+  bw_config: "Manage workspace target_urls, auth_profiles (list metadata or import_cdp from a local Chrome CDP port without exposing cookies), vision capability settings, and script releases (publish/rollback).",
 }
 
 const readOnlyTools = new Set(["bw_status", "bw_sdk", "bw_list", "bw_get", "bw_runs", "bw_diagnose"])
@@ -326,7 +329,15 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
           throw new Error("Unsupported action for target_urls: " + input.action)
         }
         if (input.target === "auth_profiles") {
-          if (input.action !== "list") throw new Error("auth_profiles only supports action='list'")
+          if (input.action === "import_cdp") {
+            if (!input.id) throw new Error("auth_profiles import_cdp requires id (authProfileId)")
+            return (await api(project + "/auth-profiles/" + encodeURIComponent(input.id) + "/import-cdp", "POST", {
+              targetUrlId: input.targetUrlId,
+              cdpUrl: input.cdpUrl,
+              domains: input.domains,
+            })) as Record<string, unknown>
+          }
+          if (input.action !== "list") throw new Error("auth_profiles supports action='list' or 'import_cdp'")
           const profiles = (await api(project + "/auth-profiles")) as AuthProfile[]
           // Never expose cookies or storageStateJson through MCP.
           return {

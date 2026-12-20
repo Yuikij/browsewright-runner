@@ -142,6 +142,8 @@ export const apiRoutes = {
       api(`${authProfile(profileId)}/states/${enc(targetUrlId)}/post-login-url`),
     importState: (profileId: string) =>
       api(`${authProfile(profileId)}/states/import`),
+    importStateCdp: (profileId: string) =>
+      api(`${authProfile(profileId)}/states/import-cdp`),
   },
 
   authLoginSandbox: {

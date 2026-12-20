@@ -1,4 +1,6 @@
 import { Button } from "../../components/ui/button"
+import { request } from "../../api"
+import { apiRoutes } from "../../apiRoutes"
 import { EmptyState } from "../../components/empty-state"
 import { AuthSandboxModal } from "../../components/auth-sandbox-modal"
 import { t } from "../../../i18n/index.js"
@@ -95,6 +97,22 @@ export function AuthProfilesSection({ controller }: AuthProfilesSectionProps) {
                 onOpenSandbox={(targetUrlId, targetLabel) =>
                   state.setSandbox({ authProfileId: state.selectedProfile!.id, targetUrlId, targetLabel })
                 }
+                onImportCdp={async (targetUrlId, cdpUrl, domains) => {
+                  const res = await request<{ cookieCount: number; originCount: number; domains: string[] }>(
+                    apiRoutes.authProfiles.importStateCdp(state.selectedProfile!.id),
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        projectId: selectedProject.id,
+                        targetUrlId,
+                        cdpUrl,
+                        domains,
+                      }),
+                    },
+                  )
+                  await refreshAuthProfiles()
+                  return res.data
+                }}
                 onOpenRuns={() => {
                   controller.setActiveRun(null)
                   controller.setActiveTaskRunId(null)

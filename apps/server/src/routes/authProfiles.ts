@@ -77,6 +77,71 @@ export async function authProfilesRoutes(app: FastifyInstance) {
     }
   })
 
+  // 从本机已开启 CDP 调试端口的 Chrome/Chromium 一键采集指定域名登录态并加密落库（绝不向调用方回传原始 Cookie）。
+  app.post("/auth-profiles/:profileId/states/import-cdp", async (request, reply) => {
+    const { profileId } = request.params as { profileId: string }
+    const body = (request.body ?? {}) as {
+      projectId?: string
+      targetUrlId?: string
+      cdpUrl?: string
+      domains?: string[]
+      postLoginUrl?: string
+    }
+    if (!body.projectId) {
+      reply.code(400)
+      throw new Error("缺少 projectId")
+    }
+    const imported = await store.importAuthProfileStateFromCdp(profileId, {
+      projectId: body.projectId,
+      targetUrlId: body.targetUrlId,
+      cdpUrl: body.cdpUrl,
+      domains: body.domains,
+      postLoginUrl: body.postLoginUrl,
+    })
+    const { storageStateJson, ...safeState } = imported.state
+    reply.code(200)
+    return {
+      data: {
+        ...safeState,
+        storageStateSummary: buildStorageStateSummary(storageStateJson),
+        postLoginUrl: imported.postLoginUrl,
+        cookieCount: imported.cookieCount,
+        originCount: imported.originCount,
+        domains: imported.domains,
+      },
+    }
+  })
+
+  // 项目作用域版本（供 workspace 授权域与 MCP bw_config 调用；仅返回脱敏计数摘要）。
+  app.post("/projects/:projectId/auth-profiles/:profileId/import-cdp", async (request, reply) => {
+    const { projectId, profileId } = request.params as { projectId: string; profileId: string }
+    const body = (request.body ?? {}) as {
+      targetUrlId?: string
+      cdpUrl?: string
+      domains?: string[]
+      postLoginUrl?: string
+    }
+    const imported = await store.importAuthProfileStateFromCdp(profileId, {
+      projectId,
+      targetUrlId: body.targetUrlId,
+      cdpUrl: body.cdpUrl,
+      domains: body.domains,
+      postLoginUrl: body.postLoginUrl,
+    })
+    reply.code(200)
+    return {
+      data: {
+        profileId,
+        targetUrlId: imported.targetUrlId,
+        cookieCount: imported.cookieCount,
+        originCount: imported.originCount,
+        domains: imported.domains,
+        lastRefreshedAt: imported.state.lastRefreshedAt,
+        postLoginUrl: imported.postLoginUrl,
+      },
+    }
+  })
+
   // 手动刷新登录态：跑 sourceCase + 把 storageState 落到指定 targetUrl 行。
   app.post("/auth-profiles/:profileId/refresh-state", async (request, reply): Promise<ApiEnvelope<{ runId: string; targetUrlId: string; testBaseUrl: string }>> => {
     const { profileId } = request.params as { profileId: string }

@@ -254,6 +254,7 @@ export function AuthProfileOverview({
   onRefreshState,
   onSetPostLoginUrl,
   onOpenSandbox,
+  onImportCdp,
   onOpenRuns,
   activeRefresh,
   busy,
@@ -266,6 +267,11 @@ export function AuthProfileOverview({
   onRefreshState: (targetUrlId: string) => void
   onSetPostLoginUrl: (targetUrlId: string, value: string | null) => Promise<boolean>
   onOpenSandbox: (targetUrlId: string, targetLabel: string) => void
+  onImportCdp?: (
+    targetUrlId: string,
+    cdpUrl: string,
+    domains?: string[],
+  ) => Promise<{ cookieCount: number; originCount: number; domains: string[] }>
   onOpenRuns: () => void
   activeRefresh: ActiveRefresh | null
   busy: boolean
@@ -277,6 +283,17 @@ export function AuthProfileOverview({
   )
 
   const [selectedTargetUrlId, setSelectedTargetUrlId] = useState<string>(targetUrls[0]?.id ?? "")
+  const [showCdpForm, setShowCdpForm] = useState(false)
+  const [cdpUrl, setCdpUrl] = useState(() => {
+    try {
+      return window.localStorage.getItem("bw.cdpUrl") || "http://127.0.0.1:9223"
+    } catch {
+      return "http://127.0.0.1:9223"
+    }
+  })
+  const [cdpDomains, setCdpDomains] = useState("")
+  const [cdpBusy, setCdpBusy] = useState(false)
+  const [cdpMessage, setCdpMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
 
   useEffect(() => {
     if (targetUrls.length > 0 && (!selectedTargetUrlId || !targetUrls.find(t => t.id === selectedTargetUrlId))) {
@@ -400,6 +417,22 @@ export function AuthProfileOverview({
                         ) : (
                           <span className="text-[10px] text-muted-foreground italic">{t("auth.notCollected")}</span>
                         )}
+                        {onImportCdp ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 rounded-lg border border-border/60 hover:bg-secondary/60 text-[11px] cursor-pointer"
+                            onClick={() => {
+                              setShowCdpForm((v) => !v)
+                              setCdpMessage(null)
+                            }}
+                            disabled={busy || cdpBusy}
+                            title="从本机已开启远程调试端口的 Chrome 直接采集登录态"
+                          >
+                            <span className="material-symbols-outlined text-sm mr-0.5">sync</span>
+                            Chrome (CDP)
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="ghost"
@@ -424,6 +457,92 @@ export function AuthProfileOverview({
                         </Button>
                       </div>
                     </div>
+
+                    {/* Inline CDP capture form */}
+                    {showCdpForm && onImportCdp ? (
+                      <div className="mt-2 rounded-lg border border-border/50 bg-background/60 p-3 space-y-2 text-xs">
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-medium text-muted-foreground">本机 Chrome CDP 地址</span>
+                            <input
+                              className="w-full rounded-md border border-border/70 bg-background px-2 py-1 font-mono text-[11px]"
+                              value={cdpUrl}
+                              onChange={(e) => setCdpUrl(e.target.value)}
+                              placeholder="http://127.0.0.1:9223"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-medium text-muted-foreground">限定域名（可选，逗号分隔）</span>
+                            <input
+                              className="w-full rounded-md border border-border/70 bg-background px-2 py-1 font-mono text-[11px]"
+                              value={cdpDomains}
+                              onChange={(e) => setCdpDomains(e.target.value)}
+                              placeholder="留空自动匹配当前网址域名"
+                            />
+                          </label>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-muted-foreground">
+                            {cdpMessage ? (
+                              <span className={cdpMessage.kind === "ok" ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
+                                {cdpMessage.text}
+                              </span>
+                            ) : (
+                              "只读取匹配域名的 Cookie 与 localStorage，不会关闭你的浏览器。"
+                            )}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-[11px]"
+                              disabled={cdpBusy}
+                              onClick={() => setShowCdpForm(false)}
+                            >
+                              {t("auth.cancel")}
+                            </Button>
+                            <Button
+                              size="sm"
+                              className="h-7 px-2.5 text-[11px]"
+                              disabled={cdpBusy || !cdpUrl.trim()}
+                              onClick={async () => {
+                                setCdpBusy(true)
+                                setCdpMessage(null)
+                                try {
+                                  window.localStorage.setItem("bw.cdpUrl", cdpUrl.trim())
+                                } catch {
+                                  // ignore storage failures
+                                }
+                                try {
+                                  const domains = cdpDomains
+                                    .split(",")
+                                    .map((d) => d.trim())
+                                    .filter(Boolean)
+                                  const res = await onImportCdp(
+                                    tu.id,
+                                    cdpUrl.trim(),
+                                    domains.length > 0 ? domains : undefined,
+                                  )
+                                  setCdpMessage({
+                                    kind: "ok",
+                                    text: `已导入 ${res.cookieCount} cookie / ${res.originCount} origin（${res.domains.join(", ")}）`,
+                                  })
+                                } catch (err) {
+                                  setCdpMessage({
+                                    kind: "err",
+                                    text: err instanceof Error ? err.message : String(err),
+                                  })
+                                } finally {
+                                  setCdpBusy(false)
+                                }
+                              }}
+                            >
+                              {cdpBusy ? "采集中…" : "采集并导入"}
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
 
                     {/* Refresh status inline */}
                     {isRefreshing ? (
