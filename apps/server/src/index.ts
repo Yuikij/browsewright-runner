@@ -336,6 +336,20 @@ process.on("unhandledRejection", (reason, promise) => {
   log.error("process.unhandled_rejection", { reason })
 })
 
+app.addHook("onClose", async () => {
+  await store.closePlaywrightBridge()
+})
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void store
+      .closePlaywrightBridge()
+      .catch(() => undefined)
+      .finally(() => app.close().catch(() => undefined))
+      .finally(() => process.exit(0))
+  })
+}
+
 app.listen({ port, host: "127.0.0.1" })
   .then((address) => {
     if (process.env.BROWSEWRIGHT_CLOUD_URL && process.env.BROWSEWRIGHT_DEVICE_TOKEN) {

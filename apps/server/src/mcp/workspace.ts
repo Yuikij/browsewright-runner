@@ -103,7 +103,26 @@ const schema = {
       offset: z.number().int().min(0).optional(),
     })
     .strict(),
-  bw_diagnose: z.object({ runId: id }).strict(),
+  bw_diagnose: z
+    .object({
+      runId: id,
+      includeSnapshot: z.boolean().optional(),
+    })
+    .strict(),
+  bw_playwright: z
+    .object({
+      url: z.string().max(4000).optional(),
+      targetUrlId: z.string().max(160).optional(),
+      authProfileId: z.string().max(160).optional(),
+      code: z.string().max(64_000).optional(),
+      selector: z.string().max(500).optional(),
+      snapshot: z.boolean().optional(),
+      maxSnapshotChars: z.number().int().min(500).max(40_000).optional(),
+      timeoutSec: z.number().int().min(1).max(90).optional(),
+      stealth: z.boolean().optional(),
+      close: z.boolean().optional(),
+    })
+    .strict(),
   bw_schedule: z
     .object({
       action: z.enum(["create", "preview", "pause", "resume", "reschedule", "delete"]),
@@ -150,7 +169,8 @@ const descriptions: Record<keyof typeof schema, string> = {
   bw_delete: "Delete a script or workflow automation by ID.",
   bw_run: "Execute an automation (defaults to wait=true). Returns status, apiResult, runtimeOutputs, artifacts, and failure diagnosis when failed.",
   bw_runs: "List recent unified runs (step/workflow) or inspect a single run with its child steps by passing runId.",
-  bw_diagnose: "Read structured failure diagnosis for a run or workflow run (reason, httpStatus, next action, evidence types).",
+  bw_diagnose: "Read structured failure diagnosis for a run or workflow run (reason, httpStatus, next action, evidence types, and optional failure ariaSnapshot).",
+  bw_playwright: "Thin ephemeral Playwright probe reusing workspace authProfiles. Navigate by url/targetUrlId and/or run raw Playwright TypeScript (page, context, expect, baseUrl), returning result plus ariaSnapshot(). Auto-closes after 3 min idle or before bw_run.",
   bw_schedule: "Create, preview, pause, resume, reschedule or delete schedules for automations.",
   bw_config: "Manage workspace target_urls, auth_profiles (list metadata or import_cdp from a local Chrome CDP port without exposing cookies), vision capability settings, and script releases (publish/rollback).",
 }
@@ -218,6 +238,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
         return {
           dts: data.dts,
           guidelines: [
+            "Use bw_playwright to inspect a live page's ariaSnapshot and test Playwright locators (optionally with authProfileId) before saving with bw_save.",
             "Prefer bw.* helpers (bw.baseUrl, bw.step, bw.params, bw.result, bw.output, bw.vision, bw.retry, bw.loop, bw.risk, bw.report) alongside Playwright page and expect.",
             "Keep scripts idempotent and use explicit assertions so bw_diagnose can classify failures.",
             "For ToB teardown in workflows, model cleanup as a regular script step with when: 'always'.",
@@ -264,8 +285,13 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
         return { projectId, runs }
       }
       case "bw_diagnose": {
-        const { runId } = schema.bw_diagnose.parse(args)
-        return (await api(project + "/diagnostics/" + runId)) as Record<string, unknown>
+        const { runId, includeSnapshot } = schema.bw_diagnose.parse(args)
+        const qs = includeSnapshot === false ? "" : "?includeSnapshot=true"
+        return (await api(project + "/diagnostics/" + runId + qs)) as Record<string, unknown>
+      }
+      case "bw_playwright": {
+        const body = schema.bw_playwright.parse(args)
+        return (await api(project + "/playwright", "POST", body)) as Record<string, unknown>
       }
       case "bw_schedule": {
         const input = schema.bw_schedule.parse(args)

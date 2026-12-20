@@ -13,6 +13,7 @@ import { TaskRunService } from "./services/task-run.service.js"
 import { RecorderService } from "./services/recorder.service.js"
 import { AuthLoginSandboxService } from "./services/auth-login-sandbox.service.js"
 import { captureStorageStateFromCdp } from "./services/cdp-import.js"
+import { PlaywrightBridgeService, type PlaywrightBridgeInput } from "./services/playwright-bridge.service.js"
 import { SchedulerService } from "./services/scheduler.service.js"
 import { AutomationService } from "./services/automation.service.js"
 import { TaskControlRegistry } from "./services/task-control.js"
@@ -64,6 +65,7 @@ class PersistentStore {
     this.tasks,
   )
   private readonly authLoginSandboxService = new AuthLoginSandboxService(this.db)
+  private readonly playwrightBridge = new PlaywrightBridgeService(this.db)
   private readonly schedulerService = new SchedulerService(this.db, this.runService, this.taskRunService)
   private readonly automationService = new AutomationService(
     this.db,
@@ -78,6 +80,10 @@ class PersistentStore {
 
   constructor() {
     this.taskRunService.cancelRunCallback = (runId) => this.cancelRun(runId)
+    this.runService.beforeLaunchBrowser = async ({ authProfileId, userDataDir }) => {
+      if (authProfileId) await this.playwrightBridge.releaseForAuthProfile(authProfileId)
+      if (userDataDir) await this.playwrightBridge.releaseByUserDataDir(userDataDir)
+    }
     this.reapStaleTasks()
     this.scheduleTemporaryRunCleanup()
     this.schedulerService.start()
@@ -262,6 +268,7 @@ class PersistentStore {
       postLoginUrl ? postLoginUrl : null,
     )
     if (profile.usePersistentProfile !== false) {
+      await this.playwrightBridge.releaseForAuthProfile(profileId)
       const profileDir = resolvePersistentProfileDir(profileId)
       await mkdir(profileDir, { recursive: true })
       await writeFile(join(profileDir, ".reseed-storage-state"), now(), "utf8").catch(() => undefined)
@@ -474,8 +481,21 @@ class PersistentStore {
   async stopRecorderSession(sessionId: string, options: StopRecorderSessionRequest) { return this.recorderService.stopRecorderSession(sessionId, options) }
   subscribeRecorder(sessionId: string, listener: (session: RecorderSession) => void) { return this.recorderService.subscribeRecorder(sessionId, listener) }
 
+  // -- Playwright Bridge (thin in-memory MCP probe) --
+  runPlaywrightBridge(projectId: string, input: PlaywrightBridgeInput) {
+    return this.playwrightBridge.execute(projectId, input)
+  }
+  closePlaywrightBridge() {
+    return this.playwrightBridge.closeAll()
+  }
+
   // -- Auth Login Sandbox Service --
-  async startAuthLoginSandbox(request: StartAuthLoginSandboxRequest) { return this.authLoginSandboxService.start(request) }
+  async startAuthLoginSandbox(request: StartAuthLoginSandboxRequest) {
+    if (request.authProfileId) {
+      await this.playwrightBridge.releaseForAuthProfile(request.authProfileId)
+    }
+    return this.authLoginSandboxService.start(request)
+  }
   async interactAuthLoginSandbox(sessionId: string, interaction: RecorderInteractionRequest) { return this.authLoginSandboxService.interact(sessionId, interaction) }
   async saveAuthLoginSandbox(sessionId: string) { return this.authLoginSandboxService.save(sessionId) }
   async cancelAuthLoginSandbox(sessionId: string) { return this.authLoginSandboxService.cancel(sessionId) }

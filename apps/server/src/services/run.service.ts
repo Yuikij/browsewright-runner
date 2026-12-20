@@ -73,6 +73,8 @@ type StartRunOptions = StartRunRequest & {
 export class RunService {
   /** run 结束时捕获的会话状态（内存态，供任务链下一用例续用，消费即删）。 */
   private readonly chainStates = new Map<string, RunChainState>()
+  /** 启动执行浏览器前释放占用同一 authProfile / userDataDir 的探查浏览器。 */
+  public beforeLaunchBrowser?: (opts: { authProfileId?: string; userDataDir?: string }) => Promise<void>
 
   constructor(
     private readonly db: BrowsewrightDatabase,
@@ -367,6 +369,10 @@ export class RunService {
       const targetUrlNeedsStealth = run.targetUrlId ? this.db.getTargetUrl(run.targetUrlId)?.needsStealth : undefined
       const effectiveStealth = stealthOverride ?? targetUrlNeedsStealth ?? false
 
+      await this.beforeLaunchBrowser?.({
+        authProfileId: targetTestCase.authProfileId,
+        userDataDir: targetUserDataDir,
+      })
       session = await createRunnerSession({
         run,
         artifactsDir,

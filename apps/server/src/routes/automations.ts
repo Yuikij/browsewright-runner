@@ -1,6 +1,9 @@
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { BW_SCRIPT_SDK_DTS, type CaseContract, type UpsertAutomationRequest } from "@browsewright/shared"
+import { artifactsDir } from "../services/common.js"
 import { diagnose } from "../services/diagnosis.js"
 import { actor } from "../auth.js"
 import { store } from "../store.js"
@@ -154,10 +157,31 @@ export async function automationRoutes(app: FastifyInstance) {
     },
   )
 
-  app.get<{ Params: { projectId: string; id: string } }>(
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/playwright", async (request) => {
+    const body = z
+      .object({
+        url: z.string().max(4000).optional(),
+        targetUrlId: z.string().max(160).optional(),
+        authProfileId: z.string().max(160).optional(),
+        code: z.string().max(64_000).optional(),
+        selector: z.string().max(500).optional(),
+        snapshot: z.boolean().optional(),
+        maxSnapshotChars: z.number().int().min(500).max(40_000).optional(),
+        timeoutSec: z.number().int().min(1).max(90).optional(),
+        stealth: z.boolean().optional(),
+        close: z.boolean().optional(),
+      })
+      .strict()
+      .parse(request.body ?? {})
+    const result = await store.runPlaywrightBridge(request.params.projectId, body)
+    return { data: result }
+  })
+
+  app.get<{ Params: { projectId: string; id: string }; Querystring: { includeSnapshot?: string } }>(
     "/projects/:projectId/diagnostics/:id",
-    async ({ params }, reply) => {
+    async ({ params, query }, reply) => {
       const { projectId, id } = params
+      const includeSnapshot = query.includeSnapshot === "true"
       const found = store.getUnifiedRunWithChildren(id)
       if (!found || found.run.projectId !== projectId) return reply.code(404).send({ message: "Run not found" })
       const { run: record } = found
@@ -169,6 +193,13 @@ export async function automationRoutes(app: FastifyInstance) {
       for (const childId of childIds) {
         const child = await store.getRun(childId)
         if (!child || child.projectId !== projectId) continue
+        let ariaSnapshot: string | undefined
+        if (includeSnapshot && /^[a-zA-Z0-9_-]+$/.test(child.id)) {
+          const raw = await readFile(join(artifactsDir, child.id, "99-failure-aria.txt"), "utf8").catch(() => undefined)
+          if (raw) {
+            ariaSnapshot = raw.length > 12_000 ? `${raw.slice(0, 12_000)}\n... [truncated]` : raw
+          }
+        }
         steps.push({
           runId: child.id,
           caseId: child.testCaseId,
@@ -179,6 +210,7 @@ export async function automationRoutes(app: FastifyInstance) {
           waitingFor: child.pendingHumanHandoff?.reason,
           evidence: child.artifacts.map((artifact) => artifact.kind),
           diagnosis: await diagnose(child),
+          ...(ariaSnapshot !== undefined ? { ariaSnapshot } : {}),
         })
       }
       return { data: { id, status: record.status, startedAt: record.startedAt, finishedAt: record.finishedAt, steps } }

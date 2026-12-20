@@ -228,6 +228,7 @@ try {
     "bw_run",
     "bw_runs",
     "bw_diagnose",
+    "bw_playwright",
     "bw_schedule",
     "bw_config",
     "demo_orders",
@@ -238,6 +239,28 @@ try {
   assert(sdk.dts.includes("declare const bw:") && sdk.dts.includes("step<T>") && sdk.dts.includes("vision:"))
   const urlList = await call(wsClient, "bw_config", { target: "target_urls", action: "list" })
   assert(Array.isArray(urlList.targetUrls) && urlList.targetUrls.length >= 1)
+  const probeOpen = await call(wsClient, "bw_playwright", { targetUrlId: urlList.targetUrls[0].id })
+  assert.equal(probeOpen.ok, true)
+  assert.equal(probeOpen.active, true)
+  assert(
+    typeof probeOpen.snapshot === "string" &&
+      probeOpen.snapshot.includes("Orders") &&
+      probeOpen.snapshot.includes("Load orders"),
+    "bw_playwright snapshot should include demo orders page",
+  )
+  const probeEval = await call(wsClient, "bw_playwright", {
+    code: "await page.getByRole('button').click(); return await page.locator('tbody tr').count()",
+  })
+  assert.equal(probeEval.ok, true)
+  assert.equal(probeEval.result, 3)
+  assert(
+    typeof probeEval.snapshot === "string" && probeEval.snapshot.includes("A01") && probeEval.snapshot.includes("A03"),
+    "bw_playwright post-click snapshot should reveal order rows",
+  )
+  const probeClose = await call(wsClient, "bw_playwright", { close: true })
+  assert.equal(probeClose.ok, true)
+  assert.equal(probeClose.closed, true)
+  console.log("PASS bw_playwright thin bridge open/snapshot, session reuse, raw code eval, and close")
   const tempUrl = (await call(wsClient, "bw_config", {
     target: "target_urls",
     action: "upsert",
@@ -362,6 +385,11 @@ try {
   const diag = await call(inspect, "bw_diagnose", { runId: run.id })
   assert.equal(diag.status, "failed")
   assert.equal(diag.steps[0].diagnosis.reason, "assertion")
+  const wsDiag = await call(wsClient, "bw_diagnose", { runId: run.id })
+  assert(
+    typeof wsDiag.steps[0].ariaSnapshot === "string" && wsDiag.steps[0].ariaSnapshot.includes("Load orders"),
+    "workspace bw_diagnose should include failure ariaSnapshot",
+  )
   const { diagnose } = await import("../apps/server/dist/services/diagnosis.js")
   assert.equal((await diagnose({...run,logs:["执行失败: element(s) not found"]})).reason,"locator")
   const navigation = (status) => ({ ...run, steps: [{ navigation: { status, challenge: status === 403 } }] })

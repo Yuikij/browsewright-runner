@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, unlink } from "node:fs/promises"
+import { access, mkdir, readdir, unlink, writeFile } from "node:fs/promises"
 import { basename, extname, join } from "node:path"
 import type { Browser, BrowserContext, Page } from "@playwright/test"
 import type { ExecutionRun, RunArtifact } from "@browsewright/shared"
@@ -262,22 +262,9 @@ export const createRunnerSession = async ({
     await phase(`持久浏览器上下文已启动（耗时 ${sinceStart()}）`)
     // 向后兼容：首次（目录还空）用已有 storageState 播种 cookie/localStorage；
     // 若存在 .reseed-storage-state 标记（刚通过插件/CDP 导入新登录态），强制写入新 cookies 后移除标记。
-    if (storageStateJson) {
-      const reseedMarker = join(userDataDir!, ".reseed-storage-state")
-      const shouldForceReseed = await access(reseedMarker).then(() => true, () => false)
-      if (shouldForceReseed) {
-        try {
-          const parsed = JSON.parse(storageStateJson) as { cookies?: Parameters<BrowserContext["addCookies"]>[0] }
-          if (Array.isArray(parsed.cookies) && parsed.cookies.length > 0) {
-            await context.addCookies(parsed.cookies)
-            await phase(`已从最新导入的登录态强制更新持久 profile（${parsed.cookies.length} 个 Cookie）`)
-          }
-        } finally {
-          await unlink(reseedMarker).catch(() => undefined)
-        }
-      } else {
-        await seedPersistentContext(context, storageStateJson).catch(() => undefined)
-      }
+    const seedNote = await applyStorageStateToPersistentContext(context, userDataDir!, storageStateJson)
+    if (seedNote) {
+      await phase(seedNote)
     }
   } else {
     await phase(`启动浏览器（耗时 ${sinceStart()}）…`)
@@ -386,6 +373,35 @@ export const createRunnerSession = async ({
 }
 
 /**
+ * 持久 profile 播种/重灌：
+ * - 若存在 `.reseed-storage-state` 标记（插件/CDP 刚导入新登录态），强制 addCookies 后移除标记；
+ * - 否则仅在目录为空时用 storageState 首次播种，不覆盖已有会话/旋转 token。
+ */
+export const applyStorageStateToPersistentContext = async (
+  context: BrowserContext,
+  userDataDir: string,
+  storageStateJson?: string,
+): Promise<string | undefined> => {
+  if (!storageStateJson) return undefined
+  const reseedMarker = join(userDataDir, ".reseed-storage-state")
+  const shouldForceReseed = await access(reseedMarker).then(() => true, () => false)
+  if (shouldForceReseed) {
+    try {
+      const parsed = JSON.parse(storageStateJson) as { cookies?: Parameters<BrowserContext["addCookies"]>[0] }
+      if (Array.isArray(parsed.cookies) && parsed.cookies.length > 0) {
+        await context.addCookies(parsed.cookies)
+        return `已从最新导入的登录态强制更新持久 profile（${parsed.cookies.length} 个 Cookie）`
+      }
+    } finally {
+      await unlink(reseedMarker).catch(() => undefined)
+    }
+    return undefined
+  }
+  await seedPersistentContext(context, storageStateJson).catch(() => undefined)
+  return undefined
+}
+
+/**
  * 持久 profile 首次播种：目录还没 cookie 时，用已有 storageState 灌入 cookie + localStorage。
  * 已有 cookie（说明此前已登录/质询过）则原样保留、不覆盖。
  */
@@ -463,6 +479,14 @@ export const failRunnerSession = async (
 ) => {
   const failedIndex = run.steps.findIndex((item) => item.status === "running")
   const failureShot = await captureStepScreenshot(session.page, run.id, session.runDir, "99-failure.png").catch(() => undefined)
+  const failureAria = await session.page.locator("body").ariaSnapshot({ timeout: 3000 }).catch(() => undefined)
+  if (failureAria) {
+    const maxChars = 24_000
+    const body = failureAria.length > maxChars ? `${failureAria.slice(0, maxChars)}\n... [truncated]` : failureAria
+    await writeFile(join(session.runDir, "99-failure-aria.txt"), `# URL: ${session.page.url()}\n\n${body}`, "utf8").catch(
+      () => undefined,
+    )
+  }
   if (failedIndex >= 0) {
     await markRunStep(run, failedIndex, "failed", onUpdate, error.message, failureShot)
   }
