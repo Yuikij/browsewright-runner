@@ -1,3 +1,5 @@
+import { Delivery } from "./db/delivery.js"
+import { automationOverview } from "./db/overview.js"
 import { existsSync, mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { randomBytes } from "node:crypto"
@@ -5,6 +7,7 @@ import { DatabaseSync } from "node:sqlite"
 
 import { authEnabled, hashPassword, sessionExpiresAt, verifyPassword, type AuthUser } from "./auth.js"
 import type { CopilotSecretState } from "./copilot.js"
+import { createExample } from "./db/example.js"
 import { bootstrapDatabase } from "./db/bootstrap.js"
 import {
   clearAgentSession,
@@ -144,6 +147,7 @@ import type {
 
 export class BrowsewrightDatabase {
   private readonly db: DatabaseSync
+  readonly delivery:Delivery
   private readonly stateFile: string
 
   private readonly authProfilesRepo: AuthProfileRepository
@@ -159,6 +163,7 @@ export class BrowsewrightDatabase {
     this.db.exec("PRAGMA journal_mode = WAL")
     this.db.exec("PRAGMA foreign_keys = ON")
     runMigrations(this.db, { databaseFile, databaseExisted })
+    this.delivery=new Delivery(this.db)
     bootstrapDatabase(this.db, this.stateFile, appOrigin)
     this.ensureConfiguredUsers()
     this.authProfilesRepo = new AuthProfileRepository(this.db)
@@ -205,6 +210,9 @@ export class BrowsewrightDatabase {
       })
     }
   }
+
+  automationOverview(projectId: string) { return automationOverview(this.db, projectId) }
+  createExample(english: boolean) { return createExample(this.db, english) }
 
   listProjects(): Project[] {
     return listProjects(this.db)

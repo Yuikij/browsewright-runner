@@ -36,6 +36,7 @@ export interface HumanHandoffRequest {
 }
 
 export interface ExecutionStep {
+  navigation?:import("./automation.js").NavigationEvidence
   id: Identifier
   title: string
   kind?: ExecutionStepKind
@@ -88,7 +89,7 @@ export interface OutboxItem {
   title: string
   summary?: string
   source?: string
-  /** run 内首个 report 产物（HTML 报告），用于 iframe 预览。 */
+  /** 当前交付项关联的报告。旧记录仅在报告唯一时自动关联。 */
   reportUrl?: string
   /** run 最终截图，用于「看截图」。 */
   screenshotUrl?: string

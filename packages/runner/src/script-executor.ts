@@ -1,3 +1,4 @@
+import { createLocalOcr } from "./local-ocr.js"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import * as ts from "typescript"
@@ -28,6 +29,7 @@ interface AiAnalyzeImageOptions {
 }
 
 interface AiRuntime {
+  readText: ReturnType<typeof createLocalOcr>
   analyzeImage: (options: AiAnalyzeImageOptions) => Promise<string>
   /** 运行时文本生成：把抓到的内容交给 LLM 做总结/改写/抽取。可选 systemPrompt 指定角色或输出格式。 */
   generate: (prompt: string, systemPrompt?: string) => Promise<string>
@@ -473,7 +475,15 @@ export const executeScriptInSession = async ({
       return aiResult
   }
 
+  const readText = createLocalOcr(session.page, signal)
   const ai: AiRuntime = {
+    readText: async (options) => {
+      await waitIfPaused?.()
+      const value = await readText(options)
+      run.logs.push(`[${new Date().toLocaleTimeString()}] Local OCR · ${value.elapsedMs} ms`)
+      await onUpdate()
+      return value
+    },
     analyzeImage: analyzeImageFromPage,
     generate: async (prompt, systemPrompt) => {
       if (!generateText) {

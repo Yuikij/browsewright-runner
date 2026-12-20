@@ -88,6 +88,7 @@ export const createBaseSchema = (db: DatabaseSync) => {
       completed_precondition_case_ids TEXT,
       precondition_summary TEXT,
       runtime_outputs TEXT,
+      api_result TEXT,
       logs TEXT NOT NULL,
       steps TEXT NOT NULL,
       artifacts TEXT NOT NULL,

@@ -34,9 +34,9 @@ export const upsertRun = (db: DatabaseSync, run: ExecutionRun) => {
   db.prepare(`
         INSERT OR REPLACE INTO runs (
           id, project_id, test_case_id, script_id, kind, task_run_id, batch_order, status, started_at, finished_at, current_viewport, live_viewport, pending_human_handoff,
-          orchestration_phase, current_precondition_case_id, completed_precondition_case_ids, precondition_summary, runtime_outputs,
+          orchestration_phase, current_precondition_case_id, completed_precondition_case_ids, precondition_summary, runtime_outputs, api_result,
           logs, steps, artifacts, test_base_url, target_url_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
     .run(
       run.id,
@@ -57,6 +57,7 @@ export const upsertRun = (db: DatabaseSync, run: ExecutionRun) => {
       run.completedPreconditionCaseIds ? JSON.stringify(run.completedPreconditionCaseIds) : null,
       run.preconditionSummary ? JSON.stringify(run.preconditionSummary) : null,
       run.runtimeOutputs ? JSON.stringify(run.runtimeOutputs) : null,
+      run.apiResult ? JSON.stringify(run.apiResult) : null,
       JSON.stringify(run.logs),
       JSON.stringify(run.steps),
       JSON.stringify(run.artifacts),

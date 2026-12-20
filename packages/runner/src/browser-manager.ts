@@ -21,6 +21,7 @@ const ARTIFACT_KIND_BY_EXT: Record<string, RunArtifact["kind"]> = {
   ".htm": "report",
   ".md": "report",
   ".txt": "report",
+  ".csv": "report",
 }
 // 持久 profile 串行锁：同一 userDataDir 同时只能被一个 Chrome 打开（Chrome 锁 profile 目录）。
 const profileLocks = new Map<string, Promise<void>>()
@@ -305,6 +306,16 @@ export const createRunnerSession = async ({
     } else {
       page = await context.newPage()
     }
+    // Keep only the final main-document status. Failed resources such as icons do not diagnose a page.
+    page.on("response", response=>{
+      const req=response.request()
+      if(!req.isNavigationRequest()||req.resourceType()!=="document")return
+      try{
+        if(req.frame()!==page.mainFrame())return
+        const init=run.steps[initStepIndex]
+        if(init)init.navigation={status:response.status(),challenge:response.headers()["cf-mitigated"]==="challenge"}
+      }catch{ /* Navigation may be detached before the event is delivered. */ }
+    })
     const video = page.video()
     await phase(`浏览器页面就绪（耗时 ${sinceStart()}），建立实时预览推流…`)
     const liveStream = await createCdpLiveStreamer(page, onLiveViewportEvent)
@@ -441,8 +452,6 @@ export const failRunnerSession = async (
   if (failedIndex >= 0) {
     await markRunStep(run, failedIndex, "failed", onUpdate, error.message, failureShot)
   }
-  run.status = "failed"
-  run.finishedAt = now()
   run.logs.push(`[${new Date().toLocaleTimeString()}] 执行失败: ${error.message}`)
   if (session.traceEnabled) {
     await session.context.tracing.stop({ path: join(session.runDir, "trace.zip") }).catch(() => undefined)
@@ -451,5 +460,7 @@ export const failRunnerSession = async (
   await closeSessionBrowser(session)
   const artifacts = await readdir(session.runDir).catch(() => [])
   run.artifacts = scanArtifacts(run.id, artifacts)
+  run.status = "failed"
+  run.finishedAt = now()
   await onUpdate()
 }

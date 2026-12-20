@@ -45,6 +45,11 @@ import { store } from "../store.js"
 import { wrapDeleteOperation } from "./errorHandlers.js"
 
 export async function projectsRoutes(app: FastifyInstance) {
+  app.post("/examples/orders", async (request) => {
+    const { lang } = z.object({ lang: z.enum(["zh","en"]) }).parse(request.body)
+    return { data: store.createExample(lang === "en") }
+  })
+
   app.get("/projects", async (): Promise<ApiEnvelope<Project[]>> => ({
     data: await store.listProjects(),
   }))

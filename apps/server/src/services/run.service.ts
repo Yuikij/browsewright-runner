@@ -1,3 +1,4 @@
+import type { Release } from "../db/delivery.js"
 import { BrowsewrightDatabase } from "../db.js"
 import { appOrigin, artifactsDir, createId, now, resolvePersistentProfileDir } from "./common.js"
 import { type SuiteService } from "./suite.service.js"
@@ -121,6 +122,7 @@ export class RunService {
       return "无法启动执行：测试用例不存在或已被删除，请刷新页面后重新选择用例。"
     }
     const script = this.db.getScript(input.scriptId)
+    if(testCase.projectId!==input.projectId || (script && script.testCaseId!==testCase.id))return "Script, case and workspace must match."
     if (!script) {
       return `无法启动执行：用例 ${testCase.caseCode} 所选脚本版本不存在或已被删除，请重新生成或选择一个有效的脚本版本。`
     }
@@ -294,6 +296,11 @@ export class RunService {
       return existing
     }
 
+    if(this.db.delivery.managed(existing.id)){
+      this.markRunInterrupted(existing.id,"执行中断，网页操作结果未知，请核对后再运行。")
+      this.db.finalizeTaskLease({taskKind:"run",taskId:existing.id,status:"terminated",lastError:"Review required before retry"})
+      return this.db.getRun(existing.id)
+    }
     const missing = this.describeMissingRunDependencies({
       projectId: existing.projectId,
       testCaseId: existing.testCaseId,
@@ -677,7 +684,7 @@ export class RunService {
     return ctrl.cancel("Run cancelled by user.")
   }
 
-  public async startRun(request: StartRunOptions) {
+  public async startRun(request: StartRunOptions, release?:Release, invocation?:{requestKey:string;inputHash:string}) {
     const missing = this.describeMissingRunDependencies({
       projectId: request.projectId,
       testCaseId: request.testCaseId,
@@ -687,7 +694,8 @@ export class RunService {
       throw new Error(missing)
     }
     const project = this.db.getProject(request.projectId)!
-    const testCase = this.db.getTestCase(request.testCaseId)!
+    const currentCase=this.db.getTestCase(request.testCaseId)!
+    const testCase = release?this.db.delivery.live(currentCase,release):currentCase
     const script = this.db.getScript(request.scriptId)!
 
     if (!request.taskRunId && !request.allowConcurrent) {
@@ -708,7 +716,7 @@ export class RunService {
       }
     }
 
-    const preconditionPlan = request.skipPreconditions ? { nodes: [] } : this.suiteService.buildPreconditionPlan(testCase)
+    const preconditionPlan = request.skipPreconditions ? { nodes: [] } : this.suiteService.buildPreconditionPlan(testCase,release)
     const chain = request.chain
     const target = this.resolveTargetUrlOrThrow(request.projectId, request.targetUrlId)
     const run = createExecutionTemplate({
@@ -734,6 +742,7 @@ export class RunService {
     run.runtimeOutputs = chain?.initialRuntimeOutputs ? [...chain.initialRuntimeOutputs] : []
     run.preconditionSummary = preconditionPlan.nodes.map((entry) => `前置用例 ${entry.testCase.caseCode}`)
 
+    this.db.delivery.record(run.id,{...testCase,latestScriptId:script.id},preconditionPlan.nodes.map(node=>node.testCase),Boolean(request.taskRunId||request.apiParams||release),release?.revision,invocation)
     this.runStateService.saveRunSnapshot(run)
     this.runStateService.notifyRun(run)
 
@@ -752,8 +761,11 @@ export class RunService {
     params?: Record<string, unknown>
     targetUrlId?: string
     llmOwnerKey?: string
+    retry?:{actor:string;key:string}
   }): Promise<InvokeCaseResponse> {
-    const testCase = this.db.getTestCase(input.testCaseId)
+    const original = this.db.getTestCase(input.testCaseId)
+    const release=this.db.delivery.current(input.testCaseId)
+    const testCase=original && this.db.delivery.live(original,release)
     if (!testCase) {
       throw new Error("用例不存在或已被删除。")
     }
@@ -774,6 +786,17 @@ export class RunService {
       return { ok: false, status: "invalid_params", errors: paramCheck.errors }
     }
 
+    const invocation=input.retry?this.db.delivery.invocation(input.retry.actor,input.retry.key,testCase.id,
+      [input.params??{},input.targetUrlId??null,testCase.contract.response]):undefined
+    if(invocation?.previous){
+      if(invocation.conflict)return {ok:false,status:"key_conflict",errors:["Idempotency key already used for different input or contract"]}
+      const previous=this.db.getRun(invocation.previous)
+      if(!previous||previous.status!=="passed"){
+        return {ok:false,status:"review_required",runId:invocation.previous,errors:["Existing execution has no confirmed success. Review it before retrying."]}
+      }
+      const check=validateAgainstFields(testCase.contract.response,previous.apiResult)
+      return {ok:check.ok,status:check.ok?"passed":"invalid_output",runId:previous.id,result:check.value,errors:check.ok?undefined:check.errors}
+    }
     // 并发限流：按 contract.maxConcurrency（默认 1）控制同一用例的在跑 API 数。
     const maxConcurrency = Math.max(1, testCase.contract.maxConcurrency ?? 1)
     const activeForCase = this.tasks.listByKind("run").filter((ctrl) => ctrl.testCaseId === testCase.id).length
@@ -794,7 +817,7 @@ export class RunService {
       apiParams: paramCheck.value,
       allowConcurrent: true,
       llmOwnerKey: input.llmOwnerKey,
-    })
+    },release,invocation)
 
     const finished = await this.runStateService.waitForRunCompletion(run.id)
     if (finished.status !== "passed") {
@@ -813,7 +836,7 @@ export class RunService {
     return {
       ok: responseCheck.ok,
       runId: finished.id,
-      status: finished.status,
+      status: responseCheck.ok ? finished.status : "invalid_output",
       result: responseCheck.value,
       errors: responseCheck.ok ? undefined : responseCheck.errors,
     }
@@ -839,7 +862,9 @@ export class RunService {
   public async runSourceCaseForAuth(profileId: string, targetUrlId: string): Promise<ExecutionRun> {
     const profile = this.db.getAuthProfile(profileId)
     if (!profile) throw new Error("Auth profile not found")
-    const sourceCase = this.db.getTestCase(profile.sourceCaseId)
+    const source=this.db.getTestCase(profile.sourceCaseId)
+    const release=this.db.delivery.current(profile.sourceCaseId)
+    const sourceCase=source && this.db.delivery.live(source,release)
     if (!sourceCase) throw new Error("登录用例不存在，请重新配置登录态来源。")
     if (!sourceCase.latestScriptId) throw new Error(`登录用例 ${sourceCase.caseCode} 缺少可执行脚本，无法刷新登录态。`)
     const run = await this.startRun({
@@ -847,7 +872,7 @@ export class RunService {
       testCaseId: sourceCase.id,
       scriptId: sourceCase.latestScriptId,
       targetUrlId,
-    })
+    },release)
     return this.runStateService.waitForRunCompletion(run.id)
   }
 }

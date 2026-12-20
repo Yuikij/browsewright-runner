@@ -38,7 +38,7 @@ export function WorkbenchCodeView({ controller, isDirty, setIsDirty, setWorkspac
 
   const currentScriptCode = selectedScript?.code ?? latestScript?.code ?? ""
   const baseScriptId = selectedScript?.id ?? latestScript?.id
-  const isConnected = llmSession.connectionStatus === "connected"
+  const isConnected = llmSession?.connectionStatus === "connected"
   const agentRunning = agentSession?.status === "running"
   const hasUserTurn = messages.some((m) => m.role === "user")
   const interactionLocked = chatBusy || planBusy || agentRunning

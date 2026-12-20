@@ -1,0 +1,337 @@
+// Runs only against a child Runner with its own temporary database and local fixture.
+import assert from "node:assert/strict"
+import { spawn, execFileSync } from "node:child_process"
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { once } from "node:events"
+import { join } from "node:path"
+import { createServer } from "node:net"
+import { setTimeout as delay } from "node:timers/promises"
+import { createRequire } from "node:module"
+import { DatabaseSync } from "node:sqlite"
+const require = createRequire(new URL("../apps/server/package.json", import.meta.url))
+const { Client } = require("@modelcontextprotocol/sdk/client/index.js")
+const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js")
+
+const probe = createServer().listen(0, "127.0.0.1")
+await once(probe, "listening")
+const port = probe.address().port
+await new Promise((resolve) => probe.close(resolve))
+const dir = await mkdtemp(join(tmpdir(), "bw-accept-"))
+const base = "http://127.0.0.1:" + port
+const env = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  PORT: String(port),
+  NODE_ENV: "production",
+  DATA_DIR: dir,
+  APP_ORIGIN: base,
+  BROWSEWRIGHT_BASE_URL: base,
+  HEADLESS: "true",
+}
+if (process.env.BROWSEWRIGHT_TESSERACT_BIN) env.BROWSEWRIGHT_TESSERACT_BIN = process.env.BROWSEWRIGHT_TESSERACT_BIN
+const clients = []
+let server
+async function start() {
+  server = spawn(process.execPath, ["apps/server/dist/index.js"], { env, stdio: ["ignore", "ignore", "inherit"] })
+  for (let i = 0; i < 100; i++) {
+    if (server.exitCode !== null) throw Error("Local Runner failed to start")
+    const ready = await fetch(base + "/api/ready")
+      .then((r) => r.json())
+      .catch(() => null)
+    if (ready?.ready) return
+    await delay(100)
+  }
+  throw Error("Readiness timeout")
+}
+async function stop() {
+  if (server && server.exitCode === null && !server.signalCode) {
+    const done = once(server, "exit")
+    server.kill()
+    await done
+  }
+}
+async function api(path, body, status = 200) {
+  const res = await fetch(
+    base + "/api/" + path,
+    body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {},
+  )
+  const json = await res.json()
+  assert.equal(res.status, status, JSON.stringify(json).slice(0, 600))
+  return json.data ?? json
+}
+async function connect(...args) {
+  const client = new Client({ name: "acceptance", version: "1" })
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: ["apps/server/dist/mcp/index.js", ...args], env }),
+  )
+  clients.push(client)
+  return client
+}
+const call = async (client, name, args = {}) => {
+  const result = await client.callTool({ name, arguments: args })
+  assert(!result.isError, JSON.stringify(result.content))
+  return result.structuredContent
+}
+try {
+  const legacy = !!env.BROWSEWRIGHT_TESSERACT_BIN
+  if (legacy) await writeFile(join(dir, "autovis.db"), "legacy sample")
+  await start()
+  assert.equal((await api("auth/session")).legacyDatabasePresent, legacy)
+  if (legacy) assert.equal(await readFile(join(dir, "autovis.db"), "utf8"), "legacy sample")
+  const { testWorkspace } = await import("./acceptance-workspace.mjs")
+  const { projectId, caseId, taskId } = await testWorkspace(base, legacy)
+  execFileSync(process.execPath, ["scripts/acceptance-smoke.mjs", "--base", base], { env })
+  console.log("PASS existing read-only smoke checks")
+  await api("examples/orders", { lang: "en" }, 409)
+  const biz = await connect()
+  assert.deepEqual(
+    (await biz.listTools()).tools.map((t) => t.name),
+    ["demo_orders"],
+  )
+  const onceOnly = (params = {}) =>
+    fetch(base + "/api/test-cases/" + caseId + "/invoke", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "orders-day-1" },
+      body: JSON.stringify({ params }),
+    })
+  const result = await (await onceOnly()).json()
+  assert.equal((await (await onceOnly()).json()).runId, result.runId)
+  assert.equal((await onceOnly({ other: true })).status, 409)
+  console.log("PASS repeated HTTP requests return the same run and reject mismatched input")
+  assert.deepEqual(result.result, { count: 3, total: 60 })
+  const cards = (await api("outbox")).filter((card) => card.runId === result.runId)
+  assert.equal(cards.length, 2)
+  assert.deepEqual(await api("outbox?projectId=other"), [])
+  assert.equal((await api("outbox?projectId=" + projectId)).length, 4)
+  const csv = cards.find((c) => c.category === "CSV")
+  assert.equal(await (await fetch(base + csv.reportUrl)).text(), "order,amount\r\nA01,12\r\nA02,18\r\nA03,30")
+  const html = cards.find((c) => c.category === "HTML")
+  assert.match(await (await fetch(base + html.reportUrl)).text(), /Total 60/)
+  console.log("PASS API and two separately addressable outputs")
+  await stop()
+  const db = new DatabaseSync(join(dir, "browsewright.db"))
+  db.exec(
+    "DROP TABLE case_releases; DROP TABLE agent_grants; DROP TABLE agent_proposals; DROP TABLE ops_events; DROP TABLE plan_fires; DROP TABLE run_checks; ALTER TABLE runs DROP COLUMN api_result; DELETE FROM schema_migrations WHERE version>=12; PRAGMA user_version=11",
+  )
+  db.close()
+  await start()
+  assert.equal((await api("outbox")).length, 4)
+  assert.deepEqual(await call(biz, "demo_orders"), { count: 3, total: 60 })
+  const runId = (await api("outbox"))[0].runId
+  await stop()
+  await start()
+  assert.deepEqual((await api("runs/" + runId)).apiResult, { count: 3, total: 60 })
+  console.log("PASS v11 migration, stdio MCP business invocation and result after restart")
+  const inspect = await connect("--inspect", projectId)
+  const ops = await connect("--operate", projectId)
+  assert(!(await inspect.listTools()).tools.some((t) => t.name === "bw_schedule"))
+  assert((await inspect.callTool({ name: "bw_schedule", arguments: {} })).isError)
+  assert((await call(inspect, "bw_status")).ready)
+  const list = await call(inspect, "bw_list")
+  assert.equal(list.total, 1)
+  assert.equal(list.automations[0].id, taskId)
+  const cli = execFileSync(process.execPath, ["apps/server/dist/mcp/cli.js", projectId, "list"], { env })
+  assert.deepEqual(JSON.parse(cli), list)
+  const schedule = (plan, action, dailyAt) =>
+    call(ops, "bw_schedule", { id: plan.id, expectedUpdatedAt: plan.updatedAt, action, dailyAt })
+  const plan = list.automations[0].schedules[0]
+  assert.equal(plan.enabled, false)
+  const then = new Date(Date.now() + 3600000)
+  const time = [then.getHours(), then.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":")
+  const preview = await schedule(plan, "preview", time)
+  assert.equal(preview.upcomingIfEnabled.length, 3)
+  assert.deepEqual(preview.plan, plan)
+  const changed = (await schedule(plan, "reschedule", time)).plan
+  const enabled = (await schedule(changed, "resume")).plan
+  assert(enabled.enabled && enabled.nextFireAt)
+  await assert.rejects(schedule(plan, "pause"), /409/)
+  await api("projects/other/plans/" + plan.id, { expectedUpdatedAt: enabled.updatedAt, action: "pause" }, 404)
+  const paused = (await schedule(enabled, "pause")).plan
+  assert(!paused.enabled && !paused.nextFireAt)
+  console.log("PASS MCP permissions, CLI parity, schedule preview, updates, conflict and pause")
+  if (env.BROWSEWRIGHT_TESSERACT_BIN) {
+    await api("test-cases/" + caseId + "/scripts", {
+      code: `
+      await page.setContent('<div id="total" style="background:white;color:black;font:64px Arial;padding:20px;width:160px">128</div>')
+      const read = await ai.readText({selector:"#total",format:"integer"})
+      result.setAll({count:read.value,total:60})`,
+    })
+    assert.deepEqual(await call(biz, "demo_orders"), { count: 128, total: 60 })
+    console.log("PASS opt-in local OCR on an isolated browser element")
+  } else {
+    const { createLocalOcr } = await import("../packages/runner/dist/local-ocr.js")
+    await assert.rejects(createLocalOcr({})({ selector: "#total" }), /OCR_DISABLED/)
+    console.log("PASS OCR disabled without a provider")
+  }
+  await api("test-cases/" + caseId + "/scripts", { code: "result.setAll({count:3})" })
+  const incomplete = await api("test-cases/" + caseId + "/invoke", { params: {} }, 502)
+  assert.equal(incomplete.status, "invalid_output")
+  assert(incomplete.runId && incomplete.errors.length)
+  console.log("PASS incomplete business result reported as invalid_output")
+  const { script } = await api("test-cases/" + caseId + "/scripts", {
+    code: "await expect(page.locator('tbody tr')).toHaveCount(4, {timeout: 400})",
+  })
+  let { run } = await api("runs", { projectId, testCaseId: caseId, scriptId: script.id })
+  for (let i = 0; i < 100 && run.status !== "failed"; i++) {
+    await delay(150)
+    run = await api("runs/" + run.id)
+  }
+  assert.equal(run.status, "failed")
+  assert(run.artifacts.some((a) => a.kind === "trace"))
+  const diag = await call(inspect, "bw_diagnose", { runId: run.id })
+  assert.equal(diag.status, "failed")
+  assert.equal(diag.steps[0].diagnosis.reason, "assertion")
+  const { diagnose } = await import("../apps/server/dist/services/diagnosis.js")
+  assert.equal((await diagnose({...run,logs:["执行失败: element(s) not found"]})).reason,"locator")
+  const navigation = (status) => ({ ...run, steps: [{ navigation: { status, challenge: status === 403 } }] })
+  assert.equal((await diagnose(navigation(403))).reason, "site_verification")
+  assert.equal((await diagnose(navigation(466))).httpStatus, 466)
+  assert.equal((await diagnose({ ...run, logs: ["执行失败: 登录用例 示例 缺少可执行脚本"] })).action, "check_login")
+  console.log("PASS reason codes for assertion, verification, HTTP failure and missing login script")
+  const failures = await call(inspect, "bw_list", { attentionOnly: true })
+  assert.deepEqual(
+    failures.automations.map((a) => a.latest.id),
+    [run.id],
+  )
+  assert(diag.steps[0].evidence.includes("screenshot"))
+  assert(!JSON.stringify(diag).includes("tbody"))
+  await api("projects/other/diagnostics/" + run.id, undefined, 404)
+  console.log("PASS failed QA assertion, archived evidence, scoped diagnostics")
+  const project = "projects/" + projectId
+  const releases = project + "/cases/" + caseId + "/releases"
+  await api(releases, { expectedRevision: 0, runId: run.id }, 409)
+  async function verifyCandidate(count) {
+    const { script } = await api("test-cases/" + caseId + "/scripts", {
+      code: "result.setAll({count:" + count + ",total:60})",
+    })
+    const { run } = await api("runs", { projectId, testCaseId: caseId, scriptId: script.id })
+    for (let i = 0; i < 100; i++) {
+      if ((await api("runs/" + run.id)).status === "passed") break
+      await delay(150)
+    }
+    assert.equal((await api(releases)).verified, run.id)
+    return run
+  }
+  const first = await verifyCandidate(1)
+  await api(releases, { expectedRevision: 0, runId: first.id })
+  const second = await verifyCandidate(2)
+  assert.equal((await call(biz, "demo_orders")).count, 1)
+  const { taskRun } = await api("tasks/" + taskId + "/run", {})
+  let task
+  for (let i = 0; i < 100; i++) {
+    task = (await api("tasks/" + taskId + "/runs")).find((t) => t.id === taskRun.id)
+    if (task.status === "passed") break
+    await delay(150)
+  }
+  assert.equal(task.status, "passed")
+  assert.equal((await api("runs/" + task.runIds[0])).scriptId, first.scriptId)
+  await api(releases, { expectedRevision: 0, runId: second.id }, 409)
+  await api(releases, { expectedRevision: 1, runId: second.id })
+  assert.equal((await call(biz, "demo_orders")).count, 2)
+  await api(releases, { expectedRevision: 2, restore: 1 })
+  assert.equal((await call(biz, "demo_orders")).count, 1)
+  assert.equal((await api(releases)).versions.length, 3)
+  console.log("PASS failed publish rejected, verified revisions, task and API pins, stale release and rollback")
+  const grants = project + "/access"
+  const read = await api(grants, { scope: "inspect" })
+  const propose = await api(grants, { scope: "propose" })
+  const op = await api(grants, { scope: "operate" })
+  const business = await api(grants, { scope: "published" })
+  await stop()
+  const pDb = new DatabaseSync(join(dir, "browsewright.db"))
+  const due = "2020-01-02T00:00:00.000Z"
+  pDb.prepare("UPDATE schedule_triggers SET enabled=1,next_fire_at=? WHERE id=?").run(due, plan.id)
+  const { Delivery } = await import("../apps/server/dist/db/delivery.js")
+  const ledger = new Delivery(pDb)
+  const unknown = "2020-01-01T00:00:00.000Z"
+  assert(ledger.claim(plan.id, unknown))
+  assert(!ledger.claim(plan.id, unknown))
+  pDb.close()
+  await start()
+  const incident = (await call(inspect, "bw_list", { attentionOnly: true })).automations.find((t) => t.id === taskId)
+  assert.equal(incident.issues[0].target, due)
+  assert.equal(incident.latest.id, task.id)
+  assert.equal((await api(releases)).versions[0].revision, 3)
+  await api(project + "/plans/" + plan.id + "/review", { through: due })
+  assert.equal((await call(inspect, "bw_list", { attentionOnly: true })).total, 0)
+  console.log("PASS overdue schedule retained without replay, reviewed and cleared")
+  await stop()
+  env.BROWSEWRIGHT_AUTH_ENABLED = "true"
+  env.BROWSEWRIGHT_ADMIN_PASSWORD = crypto.randomUUID()
+  await start()
+  assert.equal((await fetch(base + html.reportUrl)).status, 401)
+  assert.equal((await fetch(base + csv.reportUrl, { method: "HEAD" })).status, 401)
+  const login = await fetch(base + "/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: env.BROWSEWRIGHT_ADMIN_PASSWORD }),
+  })
+  assert.equal(login.status, 200)
+  const cookie = login.headers.get("set-cookie").split(";")[0]
+  const scoped = async (grant, path, body) =>
+    fetch(base + "/api/" + path, {
+      method: body ? "POST" : "GET",
+      headers: { authorization: "Bearer " + grant.token, ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  assert.equal((await scoped(read, project + "/automations")).status, 200)
+  assert.equal((await scoped(read, "projects/other/automations")).status, 403)
+  assert.equal((await scoped(read, project + "/plans/" + plan.id, {})).status, 403)
+  assert.equal((await scoped(op, releases, { expectedRevision: 3, restore: 1 })).status, 403)
+  assert.equal((await scoped(propose, "test-cases/" + caseId + "/scripts", { code: "42" })).status, 403)
+  assert.equal((await scoped(op, "auth/session")).status, 403)
+  assert.equal((await scoped(business, project + "/automations")).status, 403)
+  assert.equal((await scoped(business, "test-cases/other/invoke", { params: {} })).status, 403)
+  assert.equal((await scoped(business, "test-cases/" + caseId + "/invoke", { targetUrlId: "other" })).status, 403)
+  env.BROWSEWRIGHT_AGENT_TOKEN = business.token
+  const businessClient = await connect("--published", projectId)
+  assert.deepEqual(
+    (await businessClient.listTools()).tools.map((t) => t.name),
+    ["demo_orders"],
+  )
+  assert.equal((await call(businessClient, "demo_orders")).count, 1)
+  console.log("PASS scoped business credential and pinned MCP invocation")
+  env.BROWSEWRIGHT_AGENT_TOKEN = propose.token
+  const writer = await connect("--propose", projectId)
+  const proposed = await call(writer, "bw_propose", { caseId, summary: "Demo", code: "throw Error('not executed')" })
+  assert.equal(proposed.status, "pending_review")
+  env.BROWSEWRIGHT_AGENT_TOKEN = op.token
+  const planner = await connect("--operate", projectId)
+  const planAfter = (await call(planner, "bw_list")).automations[0].schedules[0]
+  const planChange = await call(planner, "bw_schedule", {
+    id: plan.id,
+    action: "pause",
+    expectedUpdatedAt: planAfter.updatedAt,
+  })
+  assert.equal(planChange.plan.enabled, false)
+  const revisions = (await (await fetch(base + "/api/" + releases, { headers: { cookie } })).json()).data
+  assert.equal(revisions.proposals[0].id, proposed.id)
+  assert.equal(revisions.latestScriptId, second.scriptId)
+  const logs = (await (await fetch(base + "/api/" + grants, { headers: { cookie } })).json()).data
+  assert(logs.events.some((e) => e.actor === op.id && e.action === "schedule.pause"))
+  assert(!JSON.stringify(logs).includes(op.token))
+  assert.equal(
+    (await fetch(base + "/api/" + grants + "/" + op.id, { method: "DELETE", headers: { cookie } })).status,
+    200,
+  )
+  assert.equal((await scoped(op, project + "/automations")).status, 401)
+  await assert.rejects(call(planner, "bw_list"), /401/)
+  console.log("PASS server-scoped credentials, isolated suggestions, plan changes, audit and immediate revocation")
+  const report = await fetch(base + html.reportUrl, { headers: { cookie } })
+  assert.equal(report.status, 200)
+  assert.match(report.headers.get("cache-control"), /no-store/)
+  assert.match(report.headers.get("content-security-policy"), /sandbox/)
+  assert.match(await report.text(), /Total 60/)
+  console.log("PASS protected artifacts require a session when login is enabled")
+} finally {
+  await Promise.allSettled(clients.map((c) => c.close()))
+  await stop()
+  await rm(dir, { recursive: true, force: true })
+}

@@ -28,7 +28,7 @@ export class SuiteService {
    * 按拓扑顺序展开 testCase 的前置依赖（含间接依赖），并查环。
    * 每个被引用的依赖用例必须存在且具备 latestScriptId 对应的可执行脚本。
    */
-  public buildPreconditionPlan(testCase: TestCase): PreconditionPlan {
+  public buildPreconditionPlan(testCase: TestCase, release?:import("../db/delivery.js").Release): PreconditionPlan {
     const nodes: PreconditionPlanNode[] = []
     const added = new Set<string>()
     const visiting = new Set<string>()
@@ -44,7 +44,7 @@ export class SuiteService {
         throw new Error(`检测到依赖用例循环依赖：${[...chain, caseId].join(" -> ")}`)
       }
 
-      const dependencyCase = this.db.getTestCase(caseId)
+      const dependencyCase = release ? this.db.delivery.dependency(release,caseId) : this.db.getTestCase(caseId)
       if (!dependencyCase) {
         throw new Error(`存在缺失的依赖用例：${caseId}`)
       }

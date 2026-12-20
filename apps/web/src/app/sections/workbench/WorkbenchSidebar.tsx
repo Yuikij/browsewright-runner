@@ -46,7 +46,7 @@ export function WorkbenchSidebar({
 
   const [interactionValue, setInteractionValue] = useState("")
 
-  const isConnected = llmSession.connectionStatus === "connected"
+  const isConnected = llmSession?.connectionStatus === "connected"
   const agentRunning = agentSession?.status === "running"
   const recorderRunning = activeRecorderSession?.status === "running" || activeRecorderSession?.status === "starting"
 

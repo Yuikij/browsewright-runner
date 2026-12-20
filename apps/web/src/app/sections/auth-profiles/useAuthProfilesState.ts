@@ -54,6 +54,14 @@ export function useAuthProfilesState(controller: ReadyWorkspaceController) {
   const [activeRefresh, setActiveRefresh] = useState<ActiveRefresh | null>(null)
   const refreshEsRef = useRef<EventSource | null>(null)
 
+  useEffect(()=>{
+    const focus=controller.loginFocus
+    if(!focus||focus.projectId!==selectedProject.id)return
+    setSelectedProfileId(focus.profileId)
+    setActiveTargetUrlId(focus.targetUrlId??"")
+    controller.setLoginFocus(null)
+  },[controller.loginFocus,selectedProject.id,controller.setLoginFocus])
+
   const [sandbox, setSandbox] = useState<{ authProfileId: string; targetUrlId: string; targetLabel: string } | null>(null)
 
   // Computed state instead of useEffect fallback

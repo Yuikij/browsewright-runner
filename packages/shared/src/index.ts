@@ -12,3 +12,5 @@ export * from "./auth-profile.js"
 export * from "./llm.js"
 export * from "./workspace.js"
 export * from "./api.js"
+
+export * from "./automation.js"

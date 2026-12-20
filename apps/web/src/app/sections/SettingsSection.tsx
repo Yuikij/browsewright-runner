@@ -16,7 +16,7 @@ export function SettingsSection({ controller }: SettingsSectionProps) {
             <p className="panel-eyebrow">{t("settings.eyebrow")}</p>
             <h3>{t("settings.connectionTitle")}</h3>
           </div>
-          {llmSession.connectionStatus === "connected" ? (
+          {llmSession?.connectionStatus === "connected" ? (
             <button className="ghost-button" type="button" onClick={disconnectCopilot} disabled={busy}>
               {t("settings.disconnectCopilot")}
             </button>
@@ -34,11 +34,11 @@ export function SettingsSection({ controller }: SettingsSectionProps) {
           </label>
           <div className="setting-field readonly">
             <span>{t("settings.proxyEndpoint")}</span>
-            <strong>{llmSession.proxyEndpoint}</strong>
+            <strong>{llmSession?.proxyEndpoint}</strong>
           </div>
           <div className="setting-field readonly">
             <span>Base URL</span>
-            <strong>{llmSession.baseUrl}</strong>
+            <strong>{llmSession?.baseUrl}</strong>
           </div>
 
         </div>

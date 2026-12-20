@@ -1,3 +1,4 @@
+import { ArrowLeft, Plus, Search } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { PageHeader } from "../components/page-header"
 import { Button } from "../components/ui/button"
@@ -145,7 +146,7 @@ export function CasesSection({ controller }: CasesSectionProps) {
            <div className="p-3 border-b border-border/60 font-medium text-xs sticky top-0 bg-secondary/10 backdrop-blur-md z-10 text-muted-foreground flex items-center justify-between uppercase tracking-wider">
               <div className="flex items-center gap-2">
                 <button onClick={handleCloseDrawer} className="hover:bg-secondary/40 p-1.5 rounded-lg transition-colors text-foreground flex items-center">
-                   <span className="material-symbols-outlined text-base">arrow_back</span>
+                   <ArrowLeft aria-hidden="true" size={15} className="text-base"/>
                 </button>
                 {t("cases.backToList")}
               </div>
@@ -176,7 +177,7 @@ export function CasesSection({ controller }: CasesSectionProps) {
         <div className="flex-1 overflow-y-auto p-6 md:p-8 bg-background relative">
           <div className="md:hidden mb-4">
              <Button variant="ghost" size="sm" onClick={handleCloseDrawer} className="-ml-3">
-               <span className="material-symbols-outlined text-base mr-1">arrow_back</span> {t("cases.backToList")}
+               <ArrowLeft aria-hidden="true" size={15} className="text-base mr-1"/> {t("cases.backToList")}
              </Button>
           </div>
           <div className="max-w-5xl mx-auto">
@@ -200,7 +201,7 @@ export function CasesSection({ controller }: CasesSectionProps) {
         actions={
           <div className="flex flex-wrap gap-3">
             <Button disabled={busy} onClick={openNewCase}>
-              <span className="material-symbols-outlined text-base">add</span>
+              <Plus aria-hidden="true" size={15} className="text-base"/>
               {t("cases.newCase")}
             </Button>
           </div>
@@ -210,7 +211,7 @@ export function CasesSection({ controller }: CasesSectionProps) {
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-4 bg-card p-4 rounded-2xl border border-border/80 shadow-sm">
         <div className="flex-1 max-w-sm flex items-center gap-2">
-           <span className="material-symbols-outlined text-muted-foreground text-sm">search</span>
+           <Search aria-hidden="true" size={15} className="text-muted-foreground text-sm"/>
            <input 
              className={`${inputClassName} bg-transparent border-0 shadow-none focus-visible:ring-0 px-0 h-auto w-full`}
              placeholder={t("cases.searchPlaceholder")}

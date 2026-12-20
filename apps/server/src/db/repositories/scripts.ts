@@ -66,7 +66,7 @@ export const getScript = (db: DatabaseSync, scriptId: string): ScriptArtifact | 
 
 
 export const insertScript = (db: DatabaseSync, script: ScriptArtifact) => {
-  db.exec("BEGIN")
+  db.exec("SAVEPOINT save_script")
   try {
     db.prepare(`
           INSERT INTO scripts (id, test_case_id, version, source, provider, prompt, code, created_at)
@@ -74,9 +74,9 @@ export const insertScript = (db: DatabaseSync, script: ScriptArtifact) => {
         `)
       .run(script.id, script.testCaseId, script.version, script.source, script.provider, script.prompt, script.code, script.createdAt)
     db.prepare("UPDATE test_cases SET latest_script_id = ?, ai_script = ? WHERE id = ?").run(script.id, script.code, script.testCaseId)
-    db.exec("COMMIT")
+    db.exec("RELEASE save_script")
   } catch (error) {
-    db.exec("ROLLBACK")
+    db.exec("ROLLBACK TO save_script; RELEASE save_script")
     throw error
   }
 }
@@ -86,6 +86,9 @@ export const deleteScript = (db: DatabaseSync, scriptId: string) => {
   try {
     const scriptRow = db.prepare("SELECT test_case_id FROM scripts WHERE id = ?").get(scriptId) as { test_case_id: string } | undefined
     if (scriptRow) {
+      const pinned=db.prepare(`SELECT 1 FROM case_releases r WHERE json_extract(r.snapshot,'$.root.latestScriptId')=?
+        OR EXISTS (SELECT 1 FROM json_each(r.snapshot,'$.dependencies') d WHERE json_extract(d.value,'$.latestScriptId')=?) LIMIT 1`).get(scriptId,scriptId)
+      if(pinned)throw Object.assign(new Error("This script is used by a release."),{statusCode:409})
       db.prepare("DELETE FROM scripts WHERE id = ?").run(scriptId)
       
       const latestRow = db.prepare("SELECT id, code FROM scripts WHERE test_case_id = ? ORDER BY version DESC LIMIT 1").get(scriptRow.test_case_id) as { id: string, code: string } | undefined

@@ -1,3 +1,4 @@
+import { automation } from "./messages/automation.js"
 import { core } from "./messages/core.js"
 import { cases } from "./messages/cases.js"
 import { authProfiles } from "./messages/auth-profiles.js"
@@ -29,7 +30,7 @@ const detectLang = (): Lang => {
   return nav.toLowerCase().startsWith("zh") ? "zh" : "en"
 }
 
-const modules: I18nModule[] = [core, cases, authProfiles, workbench, tasks, runs, knowledgeData, projectsDashboard, hub]
+const modules: I18nModule[] = [core, cases, authProfiles, workbench, tasks, runs, knowledgeData, projectsDashboard, hub, automation]
 
 const dicts: Record<Lang, Record<string, string>> = {
   zh: Object.assign({}, ...modules.map((m) => m.zh)),

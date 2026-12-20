@@ -1,3 +1,5 @@
+import { deliveryRoutes } from "./routes/delivery.js"
+import { automationRoutes } from "./routes/automations.js"
 import { modulesRoutes } from "./routes/modules.js"
 import { gitAuthRoutes } from "./routes/gitAuth.js"
 import { recorderRoutes } from "./routes/recorder.js"
@@ -96,6 +98,7 @@ const contentTypeByExt: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".htm": "text/html; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
 }
 
 const resolveArtifactFile = async (relativePath: string) => {
@@ -135,7 +138,7 @@ await app.register(cors, {
 
 await app.register(websocket)
 await app.register(multipart)
-registerAuthHook(app, (token) => store.resolveUserBySessionToken(token))
+registerAuthHook(app, (token) => store.resolveUserBySessionToken(token), token=>store.delivery.resolve(token))
 
 app.addHook("onRequest", async (request, reply) => {
   reply.header("x-request-id", request.id)
@@ -181,7 +184,9 @@ app.route({
     }
 
     const contentType = contentTypeByExt[extname(resolved.filePath).toLowerCase()] ?? "application/octet-stream"
-    reply.header("cache-control", "public, max-age=60")
+    reply.header("cache-control", "private, no-store")
+    reply.header("x-content-type-options", "nosniff")
+    if (contentType.startsWith("text/html")) reply.header("content-security-policy", "sandbox allow-scripts")
     reply.header("accept-ranges", "bytes")
     reply.type(contentType)
 
@@ -300,6 +305,8 @@ for (const path of ["/metrics", "/api/metrics"]) {
 
 await app.register(async (api) => {
   await api.register(authRoutes)
+  await api.register(automationRoutes)
+  await api.register(deliveryRoutes)
   await api.register(dashboardRoutes)
   await api.register(projectsRoutes)
   await api.register(testCasesRoutes)
@@ -345,7 +352,7 @@ process.on("unhandledRejection", (reason, promise) => {
   log.error("process.unhandled_rejection", { reason })
 })
 
-app.listen({ port, host: "0.0.0.0" })
+app.listen({ port, host: "127.0.0.1" })
   .then((address) => {
     if (process.env.BROWSEWRIGHT_CLOUD_URL && process.env.BROWSEWRIGHT_DEVICE_TOKEN) {
       startCloudClient({

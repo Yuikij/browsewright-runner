@@ -100,6 +100,8 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
 
 /** 删除用例及其关联数据，返回被删除的 run / agent session id（用于清理产物目录）。 */
 export const deleteTestCase = (db: DatabaseSync, testCaseId: string): string[] => {
+  if(db.prepare(`SELECT 1 FROM case_releases r, json_each(r.snapshot,'$.dependencies') d WHERE json_extract(d.value,'$.id')=? LIMIT 1`).get(testCaseId))
+    throw Object.assign(new Error("This case is a dependency of a release."),{statusCode:409})
   const runIds = (db.prepare("SELECT id FROM runs WHERE test_case_id = ?").all(testCaseId) as Array<{ id: string }>).map((row) => row.id)
   const agentIds = (db.prepare("SELECT id FROM agent_sessions WHERE test_case_id = ?").all(testCaseId) as Array<{ id: string }>).map((row) => row.id)
   db.exec("BEGIN")

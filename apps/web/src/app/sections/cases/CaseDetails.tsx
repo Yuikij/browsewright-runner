@@ -1,3 +1,5 @@
+import { ArrowRight, Bot, Check, CircleCheck, Clock, Code, Copy, FileCode, Globe, ListOrdered, Pencil, Play, Target, Timer, Trash2, WandSparkles, Workflow } from "lucide-react"
+import {ReleasePanel} from "../../components/ReleasePanel"
 import type { CaseDetailsProps } from "./types"
 import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
@@ -60,11 +62,11 @@ export function CaseDetails(props: CaseDetailsProps) {
           </div>
           <div className="flex items-center gap-2">
             <Button onClick={() => setIsEditing(true)} size="sm">
-              <span className="material-symbols-outlined text-sm">edit</span>
+              <Pencil aria-hidden="true" size={15} className="text-sm"/>
               {t("cases.editCase")}
             </Button>
             <Button onClick={() => setActiveSection("workbench")} variant="ghost" size="sm">
-              <span className="material-symbols-outlined text-sm">smart_toy</span>
+              <Bot aria-hidden="true" size={15} className="text-sm"/>
               {t("cases.aiWorkbench")}
             </Button>
             <Button
@@ -73,18 +75,19 @@ export function CaseDetails(props: CaseDetailsProps) {
               size="sm"
               className="text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-500/10 shrink-0"
             >
-              <span className="material-symbols-outlined text-sm">delete</span>
+              <Trash2 aria-hidden="true" size={15} className="text-sm"/>
             </Button>
           </div>
         </div>
       </div>
       
       <div className="space-y-6">
+        <ReleasePanel key={selectedCase.id} projectId={selectedCase.projectId} caseId={selectedCase.id} scriptId={selectedCase.latestScriptId}/>
         {/* Quick Run Control Bar */}
         <div className="flex flex-wrap items-center gap-3 p-4 rounded-2xl border border-primary/20 bg-primary/5">
           <div className="flex-1 min-w-[240px]">
             <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-sm text-primary select-none">language</span>
+              <Globe aria-hidden="true" size={15} className="text-sm text-primary select-none"/>
               <select
                 className={`${inputClassName} h-8 text-xs font-mono bg-background/50 border-primary/10`}
                 value={quickRunTargetUrlId}
@@ -102,7 +105,7 @@ export function CaseDetails(props: CaseDetailsProps) {
             disabled={busy || !hasScript || !quickRunTargetUrlId}
             onClick={() => startRun(quickRunTargetUrlId)}
           >
-            <span className="material-symbols-outlined text-sm">play_arrow</span>
+            <Play aria-hidden="true" size={15} className="text-sm"/>
             {t("cases.tempRun")}
           </Button>
           <Button
@@ -115,7 +118,7 @@ export function CaseDetails(props: CaseDetailsProps) {
             }}
             title={t("cases.directAgentTitle")}
           >
-            <span className="material-symbols-outlined text-sm text-purple-500">smart_toy</span>
+            <Bot aria-hidden="true" size={15} className="text-sm text-purple-500"/>
             {t("cases.aiDirectRun")}
           </Button>
         </div>
@@ -132,9 +135,9 @@ export function CaseDetails(props: CaseDetailsProps) {
                   <span className="font-mono text-[10px] text-muted-foreground">{temporaryRun.id}</span>
                 </div>
                 <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 select-none">
-                  <span className="flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">schedule</span>{formatDateTime(temporaryRun.startedAt)}</span>
-                  <span className="flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">language</span>{temporaryRun.testBaseUrl}</span>
-                  {temporaryRun.finishedAt ? <span className="flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">timer</span>{formatDuration(temporaryRun.startedAt, temporaryRun.finishedAt)}</span> : null}
+                  <span className="flex items-center gap-1"><Clock aria-hidden="true" size={15} className="text-[12px]"/>{formatDateTime(temporaryRun.startedAt)}</span>
+                  <span className="flex items-center gap-1"><Globe aria-hidden="true" size={15} className="text-[12px]"/>{temporaryRun.testBaseUrl}</span>
+                  {temporaryRun.finishedAt ? <span className="flex items-center gap-1"><Timer aria-hidden="true" size={15} className="text-[12px]"/>{formatDuration(temporaryRun.startedAt, temporaryRun.finishedAt)}</span> : null}
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -150,7 +153,7 @@ export function CaseDetails(props: CaseDetailsProps) {
                       setActiveSection("workbench")
                     }}
                   >
-                    <span className="material-symbols-outlined text-sm">auto_fix_high</span>
+                    <WandSparkles aria-hidden="true" size={15} className="text-sm"/>
                     {t("cases.aiRepair")}
                   </Button>
                 )}
@@ -313,7 +316,7 @@ export function CaseDetails(props: CaseDetailsProps) {
             <div className="p-4 rounded-xl border border-border bg-secondary/10 relative overflow-hidden">
               <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary"></div>
               <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-1 select-none">
-                <span className="material-symbols-outlined text-xs">target</span>
+                <Target aria-hidden="true" size={15} className="text-xs"/>
                 {t("cases.purpose")}
               </h4>
               <p className="text-sm font-medium text-foreground leading-relaxed">{selectedCase.purpose}</p>
@@ -322,7 +325,7 @@ export function CaseDetails(props: CaseDetailsProps) {
             <div className="p-4 rounded-xl border border-border bg-secondary/10 relative overflow-hidden">
               <div className="absolute left-0 top-0 bottom-0 w-1 bg-emerald-500"></div>
               <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-1 select-none">
-                <span className="material-symbols-outlined text-xs text-emerald-500">check_circle</span>
+                <CircleCheck aria-hidden="true" size={15} className="text-xs text-emerald-500"/>
                 {t("cases.expectedResult")}
               </h4>
               <p className="text-sm font-medium text-foreground leading-relaxed">{selectedCase.expectedResult}</p>
@@ -330,7 +333,7 @@ export function CaseDetails(props: CaseDetailsProps) {
 
             <div className="space-y-3">
               <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1 select-none">
-                <span className="material-symbols-outlined text-xs">format_list_numbered</span>
+                <ListOrdered aria-hidden="true" size={15} className="text-xs"/>
                 {t("cases.stepsTitle")}
               </h4>
               <div className="grid gap-2.5">
@@ -357,7 +360,7 @@ export function CaseDetails(props: CaseDetailsProps) {
             {selectedCaseDependencies.length > 0 && (
               <div className="space-y-2">
                 <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1 select-none">
-                  <span className="material-symbols-outlined text-xs">account_tree</span>
+                  <Workflow aria-hidden="true" size={15} className="text-xs"/>
                   {t("cases.preconditionCases")}
                 </h4>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -400,7 +403,7 @@ export function CaseDetails(props: CaseDetailsProps) {
               <div className="space-y-4">
                 <div className="flex justify-between items-center select-none">
                   <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-mono">
-                    <span className="material-symbols-outlined text-sm">code</span>
+                    <Code aria-hidden="true" size={15} className="text-sm"/>
                     ID: {selectedScript?.id || "AI_GENERATED"}
                   </div>
                   <button
@@ -411,7 +414,7 @@ export function CaseDetails(props: CaseDetailsProps) {
                     }}
                     className="px-3 py-1 text-xs font-semibold bg-secondary hover:bg-secondary/80 text-foreground border border-border rounded-lg flex items-center gap-1.5 cursor-pointer transition-all"
                   >
-                    <span className="material-symbols-outlined text-sm">{copied ? "check" : "content_copy"}</span>
+                    {copied ? <Check size={15}/> : <Copy size={15}/>}
                     {copied ? t("cases.copied") : t("cases.copyCode")}
                   </button>
                 </div>
@@ -421,10 +424,10 @@ export function CaseDetails(props: CaseDetailsProps) {
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center py-16 px-6 border border-dashed border-border/60 rounded-xl text-center bg-secondary/5">
-                <span className="material-symbols-outlined text-4xl text-muted-foreground/60 mb-2">code_off</span>
+                <FileCode aria-hidden="true" size={36} className="text-4xl text-muted-foreground/60 mb-2"/>
                 <p className="text-sm font-semibold text-muted-foreground mb-4">{t("cases.noScriptEmpty")}</p>
                 <Button onClick={() => setActiveSection("workbench")} size="sm">
-                  <span className="material-symbols-outlined text-base">smart_toy</span>
+                  <Bot aria-hidden="true" size={15} className="text-base"/>
                   {t("cases.goWorkbenchGenerate")}
                 </Button>
               </div>
@@ -452,9 +455,9 @@ export function CaseDetails(props: CaseDetailsProps) {
                       </Badge>
                     </div>
                     <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 select-none">
-                      <span className="flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">schedule</span>{formatDateTime(run.startedAt)}</span>
-                      <span className="flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">timer</span>{formatDuration(run.startedAt, run.finishedAt)}</span>
-                      <span className="flex items-center gap-1"><span className="material-symbols-outlined text-[12px]">language</span>{run.testBaseUrl}</span>
+                      <span className="flex items-center gap-1"><Clock aria-hidden="true" size={15} className="text-[12px]"/>{formatDateTime(run.startedAt)}</span>
+                      <span className="flex items-center gap-1"><Timer aria-hidden="true" size={15} className="text-[12px]"/>{formatDuration(run.startedAt, run.finishedAt)}</span>
+                      <span className="flex items-center gap-1"><Globe aria-hidden="true" size={15} className="text-[12px]"/>{run.testBaseUrl}</span>
                     </div>
                   </div>
                   <Button
@@ -467,7 +470,7 @@ export function CaseDetails(props: CaseDetailsProps) {
                     variant="ghost"
                   >
                     {t("cases.viewLogs")}
-                    <span className="material-symbols-outlined text-base">arrow_forward</span>
+                    <ArrowRight aria-hidden="true" size={15} className="text-base"/>
                   </Button>
                 </div>
               ))

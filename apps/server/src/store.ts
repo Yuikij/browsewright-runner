@@ -368,6 +368,8 @@ class PersistentStore {
     const ready = this.recoveryStatus === "succeeded" && Boolean(this.schedulerStartedAt)
     return {
       ready,
+      runnerVersion:"0.12.0-local.2",
+      localOcrConfigured: Boolean(process.env.BROWSEWRIGHT_TESSERACT_BIN),
       startedAt: this.startedAt,
       recoveryStatus: this.recoveryStatus,
       recoveryCompletedAt: this.recoveryCompletedAt,
@@ -401,6 +403,10 @@ class PersistentStore {
   }
 
   // -- Project Service Delegation --
+  get delivery(){return this.db.delivery}
+  automationOverview(projectId: string) { return this.db.automationOverview(projectId) }
+  hasTaskInProject(id: string, projectId: string) { return this.db.getTask(id)?.projectId === projectId }
+  createExample(english: boolean) { return this.db.createExample(english) }
   async listProjects() { return this.db.listProjects() }
   async getProject(projectId: string) { return this.db.getProject(projectId) }
   async getProjectWorkspace(projectId: string) { return this.projectService.getWorkspaceConfig(projectId) }
@@ -582,7 +588,7 @@ class PersistentStore {
     if (!testCase) throw new Error("用例不存在或已被删除。")
     return this.db.setTestCaseApiIntended(testCaseId, intended)
   }
-  async invokeCase(input: { testCaseId: string; params?: Record<string, unknown>; targetUrlId?: string }) {
+  async invokeCase(input: { testCaseId: string; params?: Record<string, unknown>; targetUrlId?: string; retry?:{actor:string;key:string} }) {
     return this.runService.invokeCase(input)
   }
   async listModules(projectId: string) { return this.projectService.listModules(projectId) }
@@ -594,7 +600,9 @@ class PersistentStore {
   async listTestCases(projectId: string) { return this.db.listTestCases(projectId) }
   async listAllTestCases() { return this.db.listAllTestCases() }
   async listRuns(projectId: string) { return this.db.listRuns(projectId) }
-  getOutbox(limit = 60) { return buildOutboxItems(this.db.listAllRuns(), limit) }
+  getOutbox(limit = 60, projectId?: string) {
+    return buildOutboxItems(projectId ? this.db.listRuns(projectId) : this.db.listAllRuns(), limit)
+  }
   async listTaskRuns(projectId: string) { return this.db.listTaskRuns(projectId) }
   async getTaskRun(taskRunId: string) { return this.db.getTaskRun(taskRunId) }
   async listRecorderSessions(projectId: string) { return this.db.listRecorderSessions(projectId) }

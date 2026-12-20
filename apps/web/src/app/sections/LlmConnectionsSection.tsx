@@ -10,6 +10,20 @@ type LlmConnectionsSectionProps = {
 }
 
 export function LlmConnectionsSection({ controller }: LlmConnectionsSectionProps) {
+  if (!controller.llmSession) {
+    return <div className="flex items-center gap-3">
+      <span>{t("home.modelUnavailable")}</span>
+      <button className="underline" onClick={() => void controller.loadLlmSession().catch(() => controller.setError(t("app.llmSessionFailed")))}>
+        {t("outbox.refresh")}
+      </button>
+    </div>
+  }
+  return <ModelSettings controller={{ ...controller, llmSession: controller.llmSession }} />
+}
+
+function ModelSettings({ controller }: {controller: ReadyWorkspaceController & {
+  llmSession: NonNullable<ReadyWorkspaceController["llmSession"]>
+}}) {
   const {
     llmSession,
     llmConfigs,

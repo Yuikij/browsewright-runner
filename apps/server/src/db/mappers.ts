@@ -216,6 +216,7 @@ export interface RunRow {
   completed_precondition_case_ids: string | null
   precondition_summary: string | null
   runtime_outputs: string | null
+  api_result: string | null
   logs: string
   steps: string
   artifacts: string
@@ -522,6 +523,7 @@ export const mapRun = (row: RunRow): ExecutionRun => ({
   currentPreconditionCaseId: row.current_precondition_case_id ?? undefined,
   completedPreconditionCaseIds: parseJson(row.completed_precondition_case_ids, undefined as ExecutionRun["completedPreconditionCaseIds"]),
   preconditionSummary: parseJson(row.precondition_summary, undefined as ExecutionRun["preconditionSummary"]),
+  apiResult: parseJson(row.api_result, undefined as ExecutionRun["apiResult"]),
   runtimeOutputs: parseJson(row.runtime_outputs, undefined as ExecutionRun["runtimeOutputs"]),
   logs: parseJson(row.logs, [] as string[]),
   steps: parseJson(row.steps, [] as ExecutionRun["steps"]),

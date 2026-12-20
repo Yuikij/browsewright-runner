@@ -22,6 +22,7 @@ import { emptyCaseForm, emptyProjectForm, emptyTaskForm } from "./workspaceForms
 
 export function useWorkspaceController() {
   const [activeSection, setActiveSection] = useState<WorkspaceSection>(() => parseHash().section)
+  const [loginFocus,setLoginFocus]=useState<{projectId:string;profileId:string;targetUrlId?:string}|null>(null)
   const [initialized, setInitialized] = useState(false)
   const [activeTaskRunId, setActiveTaskRunId] = useState<string | null>(null)
   const [activeRecorderSessionId, setActiveRecorderSessionId] = useState<string | null>(null)
@@ -136,7 +137,9 @@ export function useWorkspaceController() {
   }, [])
 
   useEffect(() => {
-    Promise.all([loadProjects(), loadLlmSession(), loadAllTestCases()])
+    // Model configuration is optional. A slow or unavailable provider must not block the workspace.
+    void loadLlmSession().catch(() => setLlmSession(null))
+    Promise.all([loadProjects(), loadAllTestCases()])
       .catch((reason) => setError((reason as Error).message))
       .finally(() => setInitialized(true))
   }, [])
@@ -220,6 +223,7 @@ export function useWorkspaceController() {
   })
 
   return {
+    loginFocus,setLoginFocus,
     activeSection,
     initialized,
     projects,
@@ -310,5 +314,4 @@ export function useWorkspaceController() {
 }
 
 export type WorkspaceController = ReturnType<typeof useWorkspaceController>
-export type LoadedWorkspaceController = WorkspaceController & { llmSession: LlmSessionConfig }
-export type ReadyWorkspaceController = LoadedWorkspaceController & { selectedProject: Project }
+export type ReadyWorkspaceController = WorkspaceController & { selectedProject: Project }

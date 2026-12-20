@@ -8,7 +8,7 @@ import {
   type TestCase,
 } from "@browsewright/shared"
 import { store } from "../store.js"
-import { getRequestLlmOwnerKey } from "../auth.js"
+import { agentGrant,actor, getRequestLlmOwnerKey } from "../auth.js"
 
 const contractFieldTypes = ["string", "number", "integer", "boolean", "array", "object"] as const
 
@@ -189,11 +189,14 @@ const sanitizeToolName = (raw: string) => {
 
 export async function caseApiRoutes(app: FastifyInstance) {
   // 列出所有「已开启 API + 有契约」的用例，映射为 MCP tool 描述（MCP server 据此暴露 tools）。
-  app.get("/mcp/tools", async (): Promise<ApiEnvelope<McpToolDescriptor[]>> => {
-    const cases = await store.listAllTestCases()
+  app.get("/mcp/tools", async (request): Promise<ApiEnvelope<McpToolDescriptor[]>> => {
+    const grant=agentGrant(request)
+    const cases = grant ? await store.listTestCases(grant.projectId) : await store.listAllTestCases()
     const used = new Set<string>()
     const tools: McpToolDescriptor[] = []
-    for (const testCase of cases) {
+    for (const item of cases) {
+      if(grant&&!store.delivery.current(item.id))continue
+      const testCase=store.delivery.live(item)
       if (!testCase.apiEnabled || !testCase.contract || !testCase.latestScriptId) continue
       let name = sanitizeToolName(testCase.caseCode)
       if (used.has(name)) name = `${name}_${testCase.id.slice(-6)}`
@@ -272,6 +275,15 @@ export async function caseApiRoutes(app: FastifyInstance) {
       })
       .passthrough()
       .parse(request.body ?? {})
+    const grant=agentGrant(request)
+    if(grant){
+      const pinned=store.delivery.current(params.testCaseId)
+      if(!pinned || pinned.snapshot.root.projectId!==grant.projectId || body.targetUrlId!==undefined){
+        reply.code(403)
+        return {ok:false,status:"forbidden"}
+      }
+      store.delivery.event(grant.projectId,grant.id,"invoke",params.testCaseId+"@"+pinned.revision)
+    }
     let invokeParams = body.params
     if (invokeParams === undefined) {
       const flat: Record<string, unknown> = {}
@@ -283,15 +295,21 @@ export async function caseApiRoutes(app: FastifyInstance) {
     }
     let result: InvokeCaseResponse
     try {
-      result = await store.invokeCase({ testCaseId: params.testCaseId, params: invokeParams, targetUrlId: body.targetUrlId })
+      const key=request.headers["idempotency-key"]
+      if(key!==undefined&&(typeof key!=="string"||!/^[-a-zA-Z0-9._:]{1,150}$/.test(key)))throw Error("Invalid Idempotency-Key")
+      result = await store.invokeCase({ testCaseId: params.testCaseId, params: invokeParams, targetUrlId: body.targetUrlId,
+        retry:key?{actor:actor(request),key}:undefined })
     } catch (error) {
       reply.code(400)
+      if(grant)return {ok:false,status:"rejected"}
       return { ok: false, status: "rejected", errors: [error instanceof Error ? error.message : String(error)] }
     }
     if (!result.ok) {
       if (result.status === "invalid_params") reply.code(400)
+      else if (result.status === "key_conflict" || result.status === "review_required") reply.code(409)
       else if (result.status === "busy") reply.code(429)
       else reply.code(502)
+      if(grant)return {ok:false,status:result.status,runId:result.runId}
     }
     return result
   })
@@ -304,6 +322,6 @@ export async function caseApiRoutes(app: FastifyInstance) {
       reply.code(404).type("text/html").send("<h1>用例不存在</h1>")
       return
     }
-    reply.type("text/html; charset=utf-8").send(renderApiDocHtml(buildContractDoc(testCase)))
+    reply.type("text/html; charset=utf-8").send(renderApiDocHtml(buildContractDoc(store.delivery.live(testCase))))
   })
 }

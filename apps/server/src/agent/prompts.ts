@@ -30,6 +30,7 @@ export function buildAgentSystemPrompt(): string {
     "脚本运行在系统准备好的 async 上下文里，**不要 import，不要包一层 `test(...)`**。可用：",
     "- `page`, `expect`：Playwright 实例。",
     "- `getBaseUrl(): string`：返回 testBaseUrl。需要绝对 URL 时一律用 `getBaseUrl() + '<子路径>'`，**禁止**在脚本中出现完整 protocol+host 字面量。",
+    ...(process.env.BROWSEWRIGHT_TESSERACT_BIN ? ["- 若业务数字或文字只有图像可读，可用本机 ai.readText({selector, language: 'eng', format: 'integer'})，读取返回对象的 value，和独立依据核对。未通过核验时停止，不要自动改用远程模型。"] : []),
     "- `ai.analyzeImage({ imageSelector, prompt }): Promise<string>`：多模态识图。**返回的字符串会被直接当作填表的最终值**，所以 prompt 必须命令模型**只输出可直接使用的最终值**，不要解释、推理、单位、标点。",
     "- `ai.withImageRetry({ imageSelector?, selector?, prompt, maxRetries?, validate?, retry?, fallback? }): Promise<string>`：通用图片理解重试。验证码、图片文字、图中编号等需要重试/校验/人工兜底时用它，不要手写重复的 retry loop。",
     "- `ai.generate(prompt, systemPrompt?): Promise<string>`：纯文本生成。把从页面/接口抓到的内容交给 LLM 做总结、改写、抽取、分类。`systemPrompt` 指定角色或输出格式（如“只输出 JSON”）。适合早报/资讯/论文总结类场景；**不要**用它来定位元素或编造页面没有的数据。",

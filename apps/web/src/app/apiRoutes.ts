@@ -38,10 +38,12 @@ export const apiRoutes = {
     logout: () => api("/auth/logout"),
   },
 
+  example: () => api("/examples/orders"),
   dashboard: () => api("/dashboard"),
-  outbox: () => api("/outbox"),
+  outbox: (projectId?: string) => api("/outbox" + qs({ projectId })),
 
   projects: {
+    automations: (projectId: string) => api(`${project(projectId)}/automations`),
     list: () => api("/projects"),
     create: () => api("/projects"),
     detail: (projectId: string) => api(project(projectId)),

@@ -228,7 +228,7 @@ export class TaskRunService {
   private async executeTaskRunLoop(
     task: Task,
     taskRun: TaskRun,
-    resolvedItems: Array<{ item: Task["items"][number]; testCase: ReturnType<BrowsewrightDatabase["getTestCase"]> }>,
+    resolvedItems: Array<{ item: Task["items"][number]; testCase: ReturnType<BrowsewrightDatabase["getTestCase"]>; release?:import("../db/delivery.js").Release }>,
     taskController: ReturnType<TaskRunService["createManagedTaskRunController"]>,
     opts: {
       projectId: string
@@ -253,7 +253,7 @@ export class TaskRunService {
       let chainState: TaskChainState | null = null
       try {
         for (let index = startIndex; index < resolvedItems.length; index += 1) {
-          const { item, testCase } = resolvedItems[index]
+          const { item, testCase, release } = resolvedItems[index]
           if (taskController.signal.aborted) break
           await taskController.waitIfPaused()
 
@@ -345,7 +345,7 @@ export class TaskRunService {
               initialRuntimeOutputs: activeChain?.runtimeOutputs,
               captureChainState: nextWantsContinue,
             },
-          })
+          },release)
           taskRun.runIds.push(run.id)
           taskRun.currentRunId = run.id
           taskRun.queuedCount = Math.max(0, taskRun.totalCount - taskRun.runIds.length - taskRun.skippedCount)
@@ -419,6 +419,16 @@ export class TaskRunService {
       return taskRun
     }
 
+    // A browser may have submitted a form immediately before the process stopped.
+    if(taskRun.currentRunId && this.db.delivery.managed(taskRun.currentRunId)){
+      const child=this.db.getRun(taskRun.currentRunId)
+      if(child && !["passed","failed","cancelled","interrupted"].includes(child.status)){
+        await this.runService.recoverRun(child.id)
+      }
+      this.markTaskRunInterrupted(taskRun.id,"任务中断，需核对已执行的步骤，不自动重试。")
+      this.db.finalizeTaskLease({taskKind:"task-run",taskId:taskRun.id,status:"terminated",lastError:"Review required before retry"})
+      return this.db.getTaskRun(taskRun.id)
+    }
     const leaseRequest = this.db.getTaskLease("task-run", taskRunId)?.request ?? {}
     const task = this.db.getTask(taskRun.taskId)
     if (!task) {
@@ -436,10 +446,7 @@ export class TaskRunService {
       deadlineAt,
       scriptTimeoutMs: typeof leaseRequest.scriptTimeoutMs === "number" ? leaseRequest.scriptTimeoutMs : this.computeScriptTimeoutMsForMode(effectiveTaskMode, deadlineAt),
     }
-    const resolvedItems = task.items.map((item) => ({
-      item,
-      testCase: this.db.getTestCase(item.caseId),
-    }))
+    const resolvedItems = this.resolveItems(task)
     const taskController = this.createManagedTaskRunController(taskRun, opts)
     const previousStatus = taskRun.status
     taskRun.finishedAt = undefined
@@ -576,9 +583,19 @@ export class TaskRunService {
     }
   }
 
+  private readonly frozenItems = new WeakMap<Task, ReturnType<TaskRunService["resolveItems"]>>()
+  private resolveItems(task:Task) {
+    return task.items.map(item=>{
+      const current=this.db.getTestCase(item.caseId)
+      if(current && current.projectId!==task.projectId)throw Error("Case is outside this workspace")
+      const release=this.db.delivery.current(item.caseId)
+      const testCase=current && this.db.delivery.live(current,release)
+      return {item,testCase,release}
+    })
+  }
   public async startTaskRun(request: StartTaskRunRequest): Promise<TaskRun> {
     const task = this.db.getTask(request.taskId)
-    if (!task) {
+    if (!task || task.projectId!==request.projectId) {
       throw new Error("Task not found")
     }
 
@@ -764,10 +781,9 @@ export class TaskRunService {
       deadlineAt?: string
     },
   ): Promise<TaskRun> {
-    const resolvedItems = task.items.map((item) => {
-      const testCase = this.db.getTestCase(item.caseId)
-      return { item, testCase }
-    })
+    // The polling chain reuses the same task object, even if a new version is published in between.
+    const resolvedItems = this.frozenItems.get(task) ?? this.resolveItems(task)
+    this.frozenItems.set(task,resolvedItems)
 
     const displayTarget = this.resolveTargetUrlOrThrow(opts.projectId, task.items[0]?.targetUrlId)
     const taskRun = this.createTaskRun(opts.projectId, opts.taskId, displayTarget.url, resolvedItems.length, displayTarget.id)

@@ -108,6 +108,13 @@ svc() {
 }
 
 case "${1:-start}" in
+  mcp|ops)
+    entry=index
+    if [ "$1" = ops ]; then entry=cli; fi
+    shift
+    if [ -x "$INSTALL_ROOT/node/bin/node" ]; then NODE_BIN="$INSTALL_ROOT/node/bin/node"; fi
+    exec "${NODE_BIN:-node}" "$APP_DIR/apps/server/dist/mcp/$entry.js" "$@"
+    ;;
   start)
     shift || true
     BROWSEWRIGHT_APP_DIR="$APP_DIR" "$APP_DIR/scripts/start-runner.sh" "$@"
@@ -157,6 +164,8 @@ case "${1:-start}" in
 usage: browsewright-runner <command>
 
 commands:
+  mcp [--inspect|--operate|--propose|--published PROJECT_ID]   stdio business or management tools
+  ops PROJECT_ID COMMAND [JSON]          local management CLI
   start          run the runner in the foreground
   status         show service status (launchd/systemd)
   stop           stop the service

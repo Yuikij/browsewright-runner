@@ -1,6 +1,6 @@
 {
   "name": "browsewright-runner",
-  "version": "0.11.0",
+  "version": "0.12.0-local.2",
   "private": true,
   "license": "MIT",
   "packageManager": "pnpm@10.20.0",
@@ -14,6 +14,7 @@
     "runner:docker": "docker build -t browsewright/runner:local .",
     "lint": "pnpm -r lint",
     "check": "pnpm -r check",
-    "acceptance": "node scripts/acceptance-smoke.mjs"
+    "acceptance": "node scripts/acceptance-smoke.mjs",
+    "acceptance:automation": "node scripts/acceptance-automation.mjs"
   }
 }

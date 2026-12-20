@@ -6,10 +6,11 @@ import { request, type RequestError } from "./app/api"
 import { useWorkspaceController } from "./app/useWorkspaceController"
 import { WorkspaceShell } from "./app/WorkspaceShell"
 import { Card, CardContent } from "./app/components/ui/card"
-import type { LoadedWorkspaceController, ReadyWorkspaceController } from "./app/useWorkspaceController"
+import type { ReadyWorkspaceController } from "./app/useWorkspaceController"
 import { FormEvent, useEffect, useState } from "react"
 
 export interface AuthSession {
+  legacyDatabasePresent?: boolean
   authEnabled: boolean
   llmScope: "shared" | "per_user"
   user: { id: string; username: string; role: "admin" | "user" } | null
@@ -72,36 +73,13 @@ function WorkspaceApp({ authSession, onLogout }: { authSession: AuthSession; onL
     return <AppLoading message={t("app.loadingWorkspace")} />
   }
 
-  if (!controller.llmSession) {
-    return (
-      <div className="flex min-h-screen items-center justify-center px-6 py-10">
-        <Card className="w-full max-w-xl border-destructive/40">
-          <CardContent className="flex min-h-52 flex-col items-center justify-center gap-3 text-center">
-            <div className="flex size-14 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
-              <span className="material-symbols-outlined text-3xl">error</span>
-            </div>
-            <div className="space-y-1">
-              <h1 className="text-2xl font-semibold tracking-tight">{t("app.llmSessionFailed")}</h1>
-              <p className="text-sm text-muted-foreground">{controller.error ?? t("app.checkConnection")}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  const loadedController: LoadedWorkspaceController = {
-    ...controller,
-    llmSession: controller.llmSession,
-  }
-
-  if (!loadedController.selectedProject) {
-    return <EmptyWorkspace controller={loadedController} />
+  if (!controller.selectedProject) {
+    return <EmptyWorkspace controller={controller} legacyDatabasePresent={authSession.legacyDatabasePresent} />
   }
 
   const readyController: ReadyWorkspaceController = {
-    ...loadedController,
-    selectedProject: loadedController.selectedProject,
+    ...controller,
+    selectedProject: controller.selectedProject,
   }
 
   return <WorkspaceShell authSession={authSession} controller={readyController} onLogout={onLogout} />

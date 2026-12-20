@@ -1,3 +1,4 @@
+import { deliverySchema } from "./delivery.js"
 import { basename, dirname, join } from "node:path"
 import type { DatabaseSync } from "node:sqlite"
 
@@ -130,6 +131,12 @@ const migrations: DatabaseMigration[] = [
       ensureColumn(db, "auth_profiles", "prerequisite_auth_profile_ids", "TEXT")
     },
   },
+  {
+    version: 12,
+    name: "run_api_result",
+    run: (db) => ensureColumn(db, "runs", "api_result", "TEXT"),
+  },
+  { version:13,name:"releases_agent_access_and_plan_history",run:deliverySchema },
 ]
 
 const ensureColumn = (db: DatabaseSync, tableName: string, columnName: string, definition: string) => {
