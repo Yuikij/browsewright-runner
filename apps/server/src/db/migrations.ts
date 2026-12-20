@@ -557,6 +557,40 @@ const migrations: DatabaseMigration[] = [
       `)
     },
   },
+  {
+    version: 17,
+    name: "add_task_collections",
+    run(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS task_collections (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          columns_json TEXT NOT NULL DEFAULT '[]',
+          hidden_builtins_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_collections_project_id ON task_collections(project_id);
+
+        CREATE TABLE IF NOT EXISTS task_collection_rows (
+          id TEXT PRIMARY KEY,
+          collection_id TEXT NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          task_id TEXT,
+          cells_json TEXT NOT NULL DEFAULT '{}',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (collection_id) REFERENCES task_collections(id) ON DELETE CASCADE,
+          FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_collection_rows_collection_pos ON task_collection_rows(collection_id, position);
+        CREATE INDEX IF NOT EXISTS idx_task_collection_rows_task_id ON task_collection_rows(task_id);
+      `)
+    },
+  },
 ]
 
 const hasTable = (db: DatabaseSync, tableName: string) => {

@@ -74,6 +74,23 @@ export const apiRoutes = {
     scheduleTriggers: (taskId: string) => api(`${taskPath(taskId)}/schedule-triggers`),
   },
 
+  collections: {
+    list: (projectId: string) => api(`${project(projectId)}/collections`),
+    save: (projectId: string) => api(`${project(projectId)}/collections`),
+    detail: (projectId: string, collectionId: string) => api(`${project(projectId)}/collections/${enc(collectionId)}`),
+    remove: (projectId: string, collectionId: string) => api(`${project(projectId)}/collections/${enc(collectionId)}`),
+    upsertRows: (projectId: string, collectionId: string) =>
+      api(`${project(projectId)}/collections/${enc(collectionId)}/rows`),
+    deleteRow: (projectId: string, collectionId: string, rowId: string) =>
+      api(`${project(projectId)}/collections/${enc(collectionId)}/rows/${enc(rowId)}`),
+    reorder: (projectId: string, collectionId: string) =>
+      api(`${project(projectId)}/collections/${enc(collectionId)}/reorder`),
+    run: (projectId: string, collectionId: string) =>
+      api(`${project(projectId)}/collections/${enc(collectionId)}/run`),
+    stop: (projectId: string, collectionId: string) =>
+      api(`${project(projectId)}/collections/${enc(collectionId)}/stop`),
+  },
+
   testCases: {
     listAll: () => api("/test-cases"),
     listForProject: (projectId: string) => api(`/test-cases${qs({ projectId })}`),

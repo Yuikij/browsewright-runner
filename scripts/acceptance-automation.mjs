@@ -376,6 +376,52 @@ try {
     }
   }
   await call(wsClient, "bw_delete", { id: savedAuto.id })
+  const createdCol = await call(wsClient, "bw_collection", {
+    action: "save",
+    name: "核心回归集合",
+    description: "Task collection acceptance",
+    columns: [
+      { key: "编号", label: "编号" },
+      { key: "步骤", label: "步骤" },
+      { key: "预期结果", label: "预期结果" },
+    ],
+  })
+  assert.equal(createdCol.columns.length, 3)
+  const withRows = await call(wsClient, "bw_collection", {
+    action: "upsert_rows",
+    id: createdCol.id,
+    rows: [
+      {
+        taskId,
+        cells: { 编号: "TC-001", 步骤: "1. 打开页面\n2. 校验订单", 预期结果: "共3条", 优先级: "P0" },
+      },
+      {
+        taskId: null,
+        cells: { 编号: "TC-002", 步骤: "待编写", 预期结果: "待定" },
+      },
+    ],
+  })
+  assert.equal(withRows.rows.length, 2)
+  assert(withRows.columns.some((c) => c.key === "优先级"), "extra cell key should auto-register as column")
+  const colRun = await call(wsClient, "bw_collection", {
+    action: "run",
+    id: createdCol.id,
+    mode: "all",
+    wait: true,
+  })
+  assert.equal(colRun.triggered.length, 1)
+  assert.equal(colRun.triggered[0].status, "passed")
+  assert.equal(colRun.skipped.length, 1)
+  assert.equal(colRun.skipped[0].reason, "no_task")
+  const colAfter = await call(wsClient, "bw_collection", { action: "get", id: createdCol.id })
+  assert.equal(colAfter.rows[0].latest.status, "passed")
+  assert.equal(colAfter.rows[0].latest.taskRunId, colRun.triggered[0].taskRunId)
+  assert.equal(colAfter.rows[1].latest, null)
+  const colDeleted = await call(wsClient, "bw_collection", { action: "delete", id: createdCol.id })
+  assert.equal(colDeleted.deleted, true)
+  const colListAfter = await call(wsClient, "bw_collection", { action: "list" })
+  assert(!colListAfter.collections.some((c) => c.id === createdCol.id))
+  console.log("PASS bw_collection CRUD, auto-column, sequential run, live latest hydration and delete")
   console.log("PASS 1-connection --project MCP full loop (bw_sdk/save/run/runs/schedule/config/release + demo_orders)")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)

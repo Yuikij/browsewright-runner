@@ -10,6 +10,7 @@ import { ProjectService } from "./services/project.service.js"
 import { RunService } from "./services/run.service.js"
 import { RunStateService } from "./services/run-state.service.js"
 import { TaskRunService } from "./services/task-run.service.js"
+import { TaskCollectionService } from "./services/task-collection.service.js"
 import { RecorderService } from "./services/recorder.service.js"
 import { AuthLoginSandboxService } from "./services/auth-login-sandbox.service.js"
 import { captureStorageStateFromCdp } from "./services/cdp-import.js"
@@ -34,12 +35,15 @@ import {
   type StartRunRequest,
   type StartTaskRunRequest,
   type StopRecorderSessionRequest,
+  type RunTaskCollectionRequest,
   type TaskRun,
   type UpsertAutomationRequest,
   type UpsertAuthProfileRequest,
   type UpsertModuleRequest,
   type UpsertProjectRequest,
   type UpsertScheduleTriggerRequest,
+  type UpsertTaskCollectionRequest,
+  type UpsertTaskCollectionRowsRequest,
   type UpsertTaskRequest,
   type UpsertTestCaseRequest,
   type TestCase,
@@ -58,6 +62,7 @@ class PersistentStore {
   private readonly runStateService = new RunStateService(this.db)
   private readonly runService = new RunService(this.db, this.suiteService, this.visionService, this.tasks, this.runStateService)
   private readonly taskRunService = new TaskRunService(this.db, this.tasks, this.runService)
+  private readonly taskCollectionService = new TaskCollectionService(this.db, this.taskRunService)
   private readonly recorderService = new RecorderService(
     this.db,
     (req) => this.runService.startVerification(req),
@@ -540,6 +545,17 @@ class PersistentStore {
   deleteScheduleTrigger(id: string) { return this.schedulerService.delete(id) }
   setScheduleTriggerEnabled(id: string, enabled: boolean) { return this.schedulerService.setEnabled(id, enabled) }
   fireScheduleTriggerNow(id: string) { return this.schedulerService.fireNow(id) }
+
+  // -- TaskCollections --
+  listTaskCollections(projectId: string) { return this.taskCollectionService.listCollections(projectId) }
+  getTaskCollectionDetail(projectId: string, collectionId: string) { return this.taskCollectionService.getCollectionDetail(projectId, collectionId) }
+  saveTaskCollection(projectId: string, input: UpsertTaskCollectionRequest) { return this.taskCollectionService.saveCollection(projectId, input) }
+  deleteTaskCollection(projectId: string, collectionId: string) { return this.taskCollectionService.deleteCollection(projectId, collectionId) }
+  upsertTaskCollectionRows(projectId: string, collectionId: string, input: UpsertTaskCollectionRowsRequest) { return this.taskCollectionService.upsertRows(projectId, collectionId, input) }
+  deleteTaskCollectionRow(projectId: string, collectionId: string, rowId: string) { return this.taskCollectionService.deleteRow(projectId, collectionId, rowId) }
+  reorderTaskCollectionRows(projectId: string, collectionId: string, rowIds: string[]) { return this.taskCollectionService.reorderRows(projectId, collectionId, rowIds) }
+  runTaskCollection(projectId: string, collectionId: string, input?: RunTaskCollectionRequest) { return this.taskCollectionService.runCollection(projectId, collectionId, input) }
+  stopTaskCollectionRun(projectId: string, collectionId: string) { return this.taskCollectionService.stopCollectionRun(projectId, collectionId) }
 }
 
 export const store = new PersistentStore()

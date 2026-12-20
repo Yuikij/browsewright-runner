@@ -1,5 +1,6 @@
 export * from "./repositories/projects.js"
 export * from "./repositories/tasks.js"
+export * from "./repositories/taskCollections.js"
 export * from "./repositories/testCases.js"
 export * from "./repositories/scripts.js"
 export * from "./repositories/runs.js"

@@ -50,6 +50,15 @@ import {
   upsertTaskRun,
   upsertTestCase,
   upsertTask,
+  listTaskCollections,
+  getTaskCollection,
+  upsertTaskCollection,
+  deleteTaskCollection,
+  listTaskCollectionRows,
+  getTaskCollectionRow,
+  upsertTaskCollectionRows,
+  deleteTaskCollectionRow,
+  reorderTaskCollectionRows,
   AuthProfileRepository,
   DataTableRepository,
   listScheduleTriggers,
@@ -83,11 +92,15 @@ import type {
   ScheduleTrigger,
   ScriptArtifact,
   Task,
+  TaskCollection,
+  TaskCollectionRow,
   TaskRun,
   TestCase,
   UpsertModuleRequest,
   UpsertProjectRequest,
   UpsertScheduleTriggerRequest,
+  UpsertTaskCollectionRequest,
+  UpsertTaskCollectionRowInput,
   UpsertTestCaseRequest,
   UpsertTaskRequest,
 } from "@browsewright/shared"
@@ -483,6 +496,44 @@ export class BrowsewrightDatabase {
 
   setScheduleTriggerEnabled(id: string, enabled: boolean) {
     setScheduleTriggerEnabled(this.db, id, enabled)
+  }
+
+  // -- TaskCollections --
+
+  listTaskCollections(projectId: string): TaskCollection[] {
+    return listTaskCollections(this.db, projectId)
+  }
+
+  getTaskCollection(collectionId: string): TaskCollection | undefined {
+    return getTaskCollection(this.db, collectionId)
+  }
+
+  upsertTaskCollection(input: UpsertTaskCollectionRequest & { id: string; projectId: string }): TaskCollection {
+    return upsertTaskCollection(this.db, input)
+  }
+
+  deleteTaskCollection(collectionId: string) {
+    deleteTaskCollection(this.db, collectionId)
+  }
+
+  listTaskCollectionRows(collectionId: string): TaskCollectionRow[] {
+    return listTaskCollectionRows(this.db, collectionId)
+  }
+
+  getTaskCollectionRow(rowId: string): TaskCollectionRow | undefined {
+    return getTaskCollectionRow(this.db, rowId)
+  }
+
+  upsertTaskCollectionRows(collectionId: string, rows: UpsertTaskCollectionRowInput[], replaceAll = false): TaskCollectionRow[] {
+    return upsertTaskCollectionRows(this.db, collectionId, rows, replaceAll)
+  }
+
+  deleteTaskCollectionRow(collectionId: string, rowId: string) {
+    deleteTaskCollectionRow(this.db, collectionId, rowId)
+  }
+
+  reorderTaskCollectionRows(collectionId: string, rowIds: string[]) {
+    reorderTaskCollectionRows(this.db, collectionId, rowIds)
   }
 
 }

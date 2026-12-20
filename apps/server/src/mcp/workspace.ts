@@ -57,6 +57,19 @@ const visionConfigSchema = z.object({
   apiKey: z.string().optional(),
 })
 
+const collectionBuiltinColumnSchema = z.enum(["task", "status", "result", "evidence", "duration"])
+const collectionColumnSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  visible: z.boolean().optional(),
+})
+const collectionRowInputSchema = z.object({
+  id: z.string().optional(),
+  taskId: z.string().nullable().optional(),
+  position: z.number().int().min(0).optional(),
+  cells: z.record(z.string(), z.string()).optional(),
+})
+
 const schema = {
   bw_status: z.object({}).strict(),
   bw_sdk: z.object({}).strict(),
@@ -163,6 +176,23 @@ const schema = {
       postLoginUrl: z.string().optional(),
     })
     .strict(),
+  bw_collection: z
+    .object({
+      action: z.enum(["list", "get", "save", "delete", "upsert_rows", "delete_row", "reorder", "run", "stop"]),
+      id: id.optional(),
+      name: z.string().min(1).max(200).optional(),
+      description: z.string().max(2000).optional(),
+      columns: z.array(collectionColumnSchema).optional(),
+      hiddenBuiltins: z.array(collectionBuiltinColumnSchema).optional(),
+      rows: z.array(collectionRowInputSchema).optional(),
+      replaceAll: z.boolean().optional(),
+      rowId: id.optional(),
+      rowIds: z.array(id).optional(),
+      mode: z.enum(["all", "failed"]).optional(),
+      wait: z.boolean().optional(),
+      timeoutSec: z.number().int().min(1).max(600).optional(),
+    })
+    .strict(),
 }
 
 const descriptions: Record<keyof typeof schema, string> = {
@@ -178,6 +208,7 @@ const descriptions: Record<keyof typeof schema, string> = {
   bw_playwright: "Thin ephemeral Playwright probe reusing workspace authProfiles. Navigate by url (or authProfile's url) and/or run raw Playwright TypeScript (page, context, expect, baseUrl), returning result plus ariaSnapshot(). Auto-closes after 3 min idle or before bw_run.",
   bw_schedule: "Create, preview, pause, resume, reschedule or delete schedules for automations.",
   bw_config: "Manage workspace auth_profiles (1:1 with URL; list/upsert/delete metadata or import_cdp from a local Chrome CDP port without exposing cookies), vision capability settings, and script releases (publish/rollback).",
+  bw_collection: "Manage task collections (table views where 1 row = 1 optional Task with collection-owned custom string columns and live built-in execution columns). External Agents can sync Excel/sheets via list/get/save/delete/upsert_rows/delete_row/reorder/run/stop.",
 }
 
 const readOnlyTools = new Set(["bw_status", "bw_sdk", "bw_list", "bw_get", "bw_runs", "bw_diagnose"])
@@ -221,6 +252,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
         )) as Record<string, unknown>
         const overview = (await api(project + "/automations")) as AutomationOverview
         const authProfiles = (await api(project + "/auth-profiles")) as AuthProfile[]
+        const collections = (await api(project + "/collections")) as unknown[]
         return {
           projectId,
           ready,
@@ -234,6 +266,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
             automations: overview.automations.length,
             attention: overview.automations.filter((a) => a.needsAttention).length,
             authProfiles: authProfiles.length,
+            collections: collections.length,
           },
         }
       }
@@ -410,6 +443,59 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
           >
         }
         throw new Error("Unknown config target")
+      }
+      case "bw_collection": {
+        const input = schema.bw_collection.parse(args)
+        const baseCollections = project + "/collections"
+        if (input.action === "list") {
+          return { projectId, collections: await api(baseCollections) }
+        }
+        if (input.action === "save") {
+          if (!input.name) throw new Error("collection save requires name")
+          return (await api(baseCollections, "POST", {
+            id: input.id,
+            name: input.name,
+            description: input.description,
+            columns: input.columns,
+            hiddenBuiltins: input.hiddenBuiltins,
+          })) as Record<string, unknown>
+        }
+        if (!input.id) throw new Error(`collection ${input.action} requires id`)
+        const itemPath = baseCollections + "/" + encodeURIComponent(input.id)
+        if (input.action === "get") {
+          return (await api(itemPath)) as Record<string, unknown>
+        }
+        if (input.action === "delete") {
+          await api(itemPath, "DELETE")
+          return { deleted: true, id: input.id }
+        }
+        if (input.action === "upsert_rows") {
+          if (!input.rows) throw new Error("collection upsert_rows requires rows")
+          return (await api(itemPath + "/rows", "POST", {
+            rows: input.rows,
+            replaceAll: input.replaceAll,
+          })) as Record<string, unknown>
+        }
+        if (input.action === "delete_row") {
+          if (!input.rowId) throw new Error("collection delete_row requires rowId")
+          return (await api(itemPath + "/rows/" + encodeURIComponent(input.rowId), "DELETE")) as Record<string, unknown>
+        }
+        if (input.action === "reorder") {
+          if (!input.rowIds) throw new Error("collection reorder requires rowIds")
+          return (await api(itemPath + "/reorder", "POST", { rowIds: input.rowIds })) as Record<string, unknown>
+        }
+        if (input.action === "run") {
+          return (await api(itemPath + "/run", "POST", {
+            mode: input.mode,
+            rowIds: input.rowIds,
+            wait: input.wait ?? true,
+            timeoutSec: input.timeoutSec,
+          })) as Record<string, unknown>
+        }
+        if (input.action === "stop") {
+          return (await api(itemPath + "/stop", "POST", {})) as Record<string, unknown>
+        }
+        throw new Error("Unsupported collection action")
       }
       default:
         throw new Error("Unknown workspace tool: " + name)
