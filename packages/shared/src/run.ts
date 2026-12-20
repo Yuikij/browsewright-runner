@@ -36,6 +36,7 @@ export interface HumanHandoffRequest {
 }
 
 export interface ExecutionStep {
+  navigation?:import("./automation.js").NavigationEvidence
   id: Identifier
   title: string
   kind?: ExecutionStepKind
@@ -88,7 +89,7 @@ export interface OutboxItem {
   title: string
   summary?: string
   source?: string
-  /** run 内首个 report 产物（HTML 报告），用于 iframe 预览。 */
+  /** 当前交付项关联的报告。旧记录仅在报告唯一时自动关联。 */
   reportUrl?: string
   /** run 最终截图，用于「看截图」。 */
   screenshotUrl?: string
@@ -111,7 +112,6 @@ export interface ExecutionRun {
   logs: string[]
   steps: ExecutionStep[]
   artifacts: RunArtifact[]
-  targetUrlId?: Identifier
   testBaseUrl: string
   orchestrationPhase?: RunPhase
   currentPreconditionCaseId?: Identifier
@@ -132,8 +132,7 @@ export interface TaskRun {
   projectId: Identifier
   taskId: Identifier
   status: TaskRunStatus
-  /** 任务级默认 URL（展示用）；每个子 run 实际使用各自 TaskItem 的 targetUrlId。 */
-  targetUrlId?: Identifier
+  /** 任务级默认 URL（展示用）；每个子 run 按各自 TaskItem 的 authProfileId / url 解析。 */
   testBaseUrl: string
   totalCount: number
   queuedCount: number
@@ -143,10 +142,6 @@ export interface TaskRun {
   skippedCount: number
   runIds: Identifier[]
   currentRunId?: Identifier
-  /** 当前正在执行的 AI 直接执行 Agent session id（用例无脚本时使用）。 */
-  currentAgentId?: Identifier
-  /** 最近一次 direct-agent 的 session id，用于任务历史回看。 */
-  lastAgentId?: Identifier
   logs: string[]
   startedAt: string
   finishedAt?: string

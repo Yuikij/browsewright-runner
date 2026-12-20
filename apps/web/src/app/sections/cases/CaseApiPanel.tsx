@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import type { CaseContract, ContractField, TestCase, TargetUrl } from "@browsewright/shared"
+import type { CaseContract, ContractField, TestCase } from "@browsewright/shared"
 import { apiBase } from "../../constants"
 import { apiRoutes } from "../../apiRoutes"
 import { request } from "../../api"
@@ -155,14 +155,13 @@ function FieldEditor({
   )
 }
 
-export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestCase; targetUrls: TargetUrl[] }) {
+export function CaseApiPanel({ selectedCase }: { selectedCase: TestCase }) {
   const testCaseId = selectedCase.id
   const [doc, setDoc] = useState<ContractDoc | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [toggling, setToggling] = useState(false)
-  const [generating, setGenerating] = useState(false)
 
   const [params, setParams] = useState<ContractField[]>([])
   const [response, setResponse] = useState<ContractField[]>([])
@@ -172,7 +171,7 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
   const [hasScript, setHasScript] = useState(false)
 
   const [paramValues, setParamValues] = useState<Record<string, string>>({})
-  const [invokeTargetUrlId, setInvokeTargetUrlId] = useState("")
+  const [invokeUrlOverride, setInvokeUrlOverride] = useState("")
   const [invoking, setInvoking] = useState(false)
   const [invokeResult, setInvokeResult] = useState<{ httpStatus: number; body: InvokeResult } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -225,22 +224,6 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
       setError(err instanceof Error ? err.message : t("cases.saveContractFailed"))
     } finally {
       setSaving(false)
-    }
-  }
-
-  const generateContract = async () => {
-    setGenerating(true)
-    setError(null)
-    try {
-      const { data } = await request<CaseContract>(apiRoutes.testCases.contractGenerate(testCaseId), { method: "POST" })
-      // 只填进可编辑表单，不自动落库——遵循「AI 生成 → 人 review → 保存并冻结」。
-      setParams(data.params ?? [])
-      setResponse(data.response ?? [])
-      if (data.maxConcurrency) setMaxConcurrency(data.maxConcurrency)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("cases.generateContractFailed"))
-    } finally {
-      setGenerating(false)
     }
   }
 
@@ -297,7 +280,7 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
       const res = await fetch(`${apiBase}${apiRoutes.testCases.invoke(testCaseId)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ params: body, targetUrlId: invokeTargetUrlId || undefined }),
+        body: JSON.stringify({ params: body, url: invokeUrlOverride.trim() || undefined }),
       })
       const json = (await res.json()) as InvokeResult
       setInvokeResult({ httpStatus: res.status, body: json })
@@ -397,10 +380,6 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
               {t("cases.contractHint")}
             </p>
           </div>
-          <Button size="sm" variant="primary" disabled={generating || !hasScript} onClick={generateContract}>
-            <span className="material-symbols-outlined text-sm">auto_awesome</span>
-            {generating ? t("cases.generatingContract") : t("cases.generateContract")}
-          </Button>
         </div>
         {!hasScript && (
           <p className="text-[11px] text-amber-600 dark:text-amber-400">{t("cases.needScriptForContract")}</p>
@@ -468,18 +447,12 @@ export function CaseApiPanel({ selectedCase, targetUrls }: { selectedCase: TestC
               </div>
             ))}
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                className={`${inputClassName} h-8 text-xs flex-1 min-w-[200px]`}
-                value={invokeTargetUrlId}
-                onChange={(e) => setInvokeTargetUrlId(e.target.value)}
-              >
-                <option value="">{t("cases.defaultTargetUrl")}</option>
-                {targetUrls.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.label} · {u.url}
-                  </option>
-                ))}
-              </select>
+              <input
+                className={`${inputClassName} h-8 text-xs font-mono flex-1 min-w-[200px]`}
+                value={invokeUrlOverride}
+                onChange={(e) => setInvokeUrlOverride(e.target.value)}
+                placeholder="可选 URL 覆盖（留空使用脚本 / 登录态默认 URL）"
+              />
               <Button size="sm" disabled={invoking} onClick={invoke}>
                 <span className="material-symbols-outlined text-sm">send</span>
                 {invoking ? t("cases.requesting") : t("cases.sendRequest")}

@@ -23,6 +23,7 @@ const recorderIdleTimeoutMs = (): number => {
 }
 
 export class RecorderService {
+  private readonly sessions = new Map<string, RecorderSession>()
   private readonly recorderSubscribers = new Map<string, Set<(session: RecorderSession) => void>>()
   private readonly activeRecorderPages = new Map<string, import("@playwright/test").Page>()
   private readonly activeRecorderContexts = new Map<string, import("@playwright/test").BrowserContext>()
@@ -32,7 +33,6 @@ export class RecorderService {
   constructor(
     private readonly db: BrowsewrightDatabase,
     private readonly startVerificationCb: (req: any) => Promise<ExecutionRun>,
-    private readonly createScriptArtifactCb: (testCaseId: string, provider: ScriptArtifact["provider"], prompt: string, code: string, source: ScriptArtifact["source"]) => ScriptArtifact,
     private readonly tasks: TaskControlRegistry,
   ) {
     const ttl = recorderIdleTimeoutMs()
@@ -55,10 +55,18 @@ export class RecorderService {
     }
   }
 
+  public getRecorderSession(sessionId: string): RecorderSession | undefined {
+    return this.sessions.get(sessionId)
+  }
+
+  public listRecorderSessions(projectId?: string): RecorderSession[] {
+    return Array.from(this.sessions.values()).filter((session) => !projectId || session.projectId === projectId)
+  }
+
   public listActiveRecorderSessions(projectId?: string): RecorderSession[] {
     return this.tasks
       .listByKind("recorder")
-      .map((ctrl) => this.db.getRecorderSession(ctrl.id))
+      .map((ctrl) => this.sessions.get(ctrl.id))
       .filter((session): session is RecorderSession => Boolean(session) && (!projectId || session!.projectId === projectId))
   }
 
@@ -66,7 +74,7 @@ export class RecorderService {
     const ctrl = this.tasks.get(sessionId)
     if (!ctrl || ctrl.kind !== "recorder") return false
     if (!ctrl.pause()) return false
-    const session = this.db.getRecorderSession(sessionId)
+    const session = this.sessions.get(sessionId)
     if (session) {
       session.status = "paused"
       this.persistAndNotifyRecorder(session)
@@ -78,7 +86,7 @@ export class RecorderService {
     const ctrl = this.tasks.get(sessionId)
     if (!ctrl || ctrl.kind !== "recorder") return false
     if (!ctrl.resume()) return false
-    const session = this.db.getRecorderSession(sessionId)
+    const session = this.sessions.get(sessionId)
     if (session) {
       session.status = "running"
       this.persistAndNotifyRecorder(session)
@@ -89,7 +97,7 @@ export class RecorderService {
   public async cancelRecorder(sessionId: string): Promise<boolean> {
     const ctrl = this.tasks.get(sessionId)
     if (!ctrl || ctrl.kind !== "recorder") return false
-    const session = this.db.getRecorderSession(sessionId)
+    const session = this.sessions.get(sessionId)
     if (session) {
       session.status = "cancelling"
       this.persistAndNotifyRecorder(session)
@@ -127,7 +135,7 @@ export class RecorderService {
   }
 
   private persistAndNotifyRecorder(session: RecorderSession) {
-    this.db.upsertRecorderSession(session)
+    this.sessions.set(session.id, session)
     this.recorderSubscribers.get(session.id)?.forEach((listener) => listener(session))
   }
 
@@ -137,7 +145,6 @@ export class RecorderService {
       projectId: request.projectId,
       testCaseId: request.testCaseId,
       status: "starting",
-      targetUrlId: request.targetUrlId,
       testBaseUrl,
       currentViewport: "",
       actions: [],
@@ -229,12 +236,12 @@ export class RecorderService {
       throw new Error("Project or test case not found")
     }
 
-    const resolved = this.db.resolveTargetUrl(request.projectId, request.targetUrlId)
-    if (!resolved) {
-      throw new Error("无法解析目标 URL：请先在项目设置中配置主域名或选择有效的 TargetUrl。")
+    const startUrl = request.url?.trim() || testCase.url?.trim() || project.testBaseUrl?.trim() || ""
+    if (!startUrl) {
+      throw new Error("无法解析目标 URL：请先在脚本或工作区设置中填写 URL。")
     }
 
-    const session = this.createRecorderSession({ ...request, targetUrlId: resolved.id }, resolved.url)
+    const session = this.createRecorderSession(request, startUrl)
     this.persistAndNotifyRecorder(session)
 
     const { chromium, localNetworkAccessArgs, performanceArgs } = await import("../browser.js")
@@ -262,7 +269,7 @@ export class RecorderService {
     this.lastActivityAt.set(session.id, Date.now())
 
     await fs.mkdir(join(artifactsDir, session.id), { recursive: true })
-    await page.goto(resolved.url, { waitUntil: "domcontentloaded" })
+    await page.goto(startUrl, { waitUntil: "domcontentloaded" })
     session.status = "running"
     session.currentUrl = page.url()
     session.pageTitle = await page.title()
@@ -282,17 +289,6 @@ export class RecorderService {
       id: session.id,
       projectId: request.projectId,
       testCaseId: request.testCaseId,
-      recoveryPolicy: "terminate",
-      request: {
-        ...request,
-        targetUrlId: resolved.id,
-      },
-      buildCheckpoint: () => ({
-        status: session.status,
-        actionCount: session.actions.length,
-        currentUrl: session.currentUrl ?? null,
-        generatedScriptId: session.generatedScriptId ?? null,
-      }),
       applyAction: (action) => {
         switch (action) {
           case "pause":
@@ -311,7 +307,7 @@ export class RecorderService {
   }
 
   public async applyRecorderInteraction(sessionId: string, interaction: RecorderInteractionRequest) {
-    const session = this.db.getRecorderSession(sessionId)
+    const session = this.sessions.get(sessionId)
     const page = this.activeRecorderPages.get(sessionId)
     if (!session || !page) {
       throw new Error("Recorder session not found")
@@ -419,7 +415,7 @@ export class RecorderService {
   }
 
   public async stopRecorderSession(sessionId: string, options: StopRecorderSessionRequest) {
-    const session = this.db.getRecorderSession(sessionId)
+    const session = this.sessions.get(sessionId)
     const page = this.activeRecorderPages.get(sessionId)
     const context = this.activeRecorderContexts.get(sessionId)
     const browser = this.activeRecorderBrowsers.get(sessionId)
@@ -435,7 +431,17 @@ export class RecorderService {
     const testCase = this.db.getTestCase(session.testCaseId)
     if (options.saveAsScript !== false && testCase) {
       const code = this.buildRecorderCode(testCase, session.actions, session.testBaseUrl)
-      savedScript = this.createScriptArtifactCb(testCase.id, "manual-recorder", "Manual recorder session", code, "manual")
+      const version = this.db.listScriptsForTestCase(testCase.id).length + 1
+      savedScript = {
+        id: createId("script"),
+        testCaseId: testCase.id,
+        version,
+        source: "recorder",
+        provider: "manual",
+        prompt: "Manual recorder session",
+        code,
+        createdAt: now(),
+      }
       this.db.insertScript(savedScript)
       session.generatedScriptId = savedScript.id
       if (options.runAfterSave) {
@@ -443,7 +449,7 @@ export class RecorderService {
           projectId: session.projectId,
           testCaseId: session.testCaseId,
           scriptId: savedScript.id,
-          targetUrlId: session.targetUrlId,
+          url: session.testBaseUrl,
         })
       }
     }

@@ -48,7 +48,6 @@ export interface RecorderSession {
   projectId: Identifier
   testCaseId: Identifier
   status: RecorderSessionStatus
-  targetUrlId?: Identifier
   testBaseUrl: string
   currentViewport: string
   currentUrl?: string

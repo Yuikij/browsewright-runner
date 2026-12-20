@@ -12,8 +12,8 @@ export type CaseDetailsProps = CasesSectionProps & {
   setActiveTab: (v: "info" | "script" | "history" | "api") => void
   copied: boolean
   setCopied: (v: boolean) => void
-  quickRunTargetUrlId: string
-  setQuickRunTargetUrlId: (v: string) => void
+  quickRunUrl: string
+  setQuickRunUrl: (v: string) => void
   quickRunHumanInput: string
   setQuickRunHumanInput: (v: string) => void
   temporaryRun: ExecutionRun | null

@@ -4,14 +4,9 @@ import { apiRoutes } from "../../apiRoutes.js"
 import { useConfirm } from "../../components/ui/confirm.js"
 import { t } from "../../../i18n/index.js"
 import type {
-  AgentSession,
   ConflictTaskResponse,
   CreateScriptVersionResponse,
   ExecutionRun,
-  GenerateScriptResponse,
-  RewriteChatMessage,
-  RewriteChatResponse,
-  RewritePlanResponse,
   StartRunResponse,
   TestCase,
 } from "@browsewright/shared"
@@ -38,34 +33,13 @@ const getStartupConflict = (reason: unknown): StartupConflictPayload | null => {
   return err.status === 409 && isStartupConflictPayload(err.data) ? err.data : null
 }
 
-const buildFallbackAgentSession = (
-  conflict: StartupConflictPayload,
-  input: {
-    projectId: string
-    testCaseId: string
-    mode: AgentSession["mode"]
-  },
-): AgentSession => ({
-  id: conflict.id,
-  projectId: input.projectId,
-  testCaseId: input.testCaseId,
-  mode: input.mode,
-  status: conflict.status as AgentSession["status"],
-  verificationStatus: "idle",
-  steps: [],
-  preconditionSummary: [],
-  startedAt: new Date().toISOString(),
-})
-
 export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: (id?: string | null) => Promise<void>) {
   const confirm = useConfirm()
   const {
     selectedProjectId,
     selectedProject,
     selectedCase,
-    prompt,
     caseForm,
-    lastTargetUrlId,
     setBusy,
     setError,
     setSuccessMessage,
@@ -75,29 +49,11 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
     setWorkbenchVerificationRunId,
     setActiveTaskRunId,
     setActiveRecorderSessionId,
-    setAgentSession,
     loadTestCases,
     loadAllTestCases,
     loadScripts,
     loadProjectResources,
   } = params
-
-  // Single path for "the case already has an in-flight task" (HTTP 409). Adopts
-  // the existing entity so the user lands on the live task instead of an error.
-  const adoptAgentConflict = async (
-    reason: unknown,
-    mode: AgentSession["mode"],
-    ctx: { projectId: string; testCaseId: string },
-  ): Promise<boolean> => {
-    const conflict = getStartupConflict(reason)
-    if (conflict?.kind !== "agent") return false
-    const adopted = await request<AgentSession>(apiRoutes.agent.detail(conflict.id))
-      .then((result) => result.data)
-      .catch(() => buildFallbackAgentSession(conflict, { ...ctx, mode }))
-    setAgentSession(adopted)
-    setError(t(mode === "direct" ? "actions.adoptedAgentDirect" : "actions.adoptedAgentGenerate", { status: conflict.status }))
-    return true
-  }
 
   const adoptRunConflict = async (reason: unknown): Promise<boolean> => {
     const conflict = getStartupConflict(reason)
@@ -170,159 +126,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
     }
   }
 
-  // AI 改写「对话」阶段：纯文本多轮对话，不启动浏览器。前端持有 messages 历史逐轮回传。
-  const rewriteChat = async (messages: RewriteChatMessage[], baseScriptId?: string): Promise<string> => {
-    if (!selectedProject || !selectedCase) {
-      throw new Error(t("actions.selectCaseFirst"))
-    }
-    const result = await request<RewriteChatResponse>(apiRoutes.scripts.rewriteChat(), {
-      method: "POST",
-      body: JSON.stringify({
-        projectId: selectedProject.id,
-        testCaseId: selectedCase.id,
-        baseScriptId,
-        messages,
-      }),
-    })
-    return result.data.reply
-  }
-
-  // AI 改写「计划」阶段：把对话整理成可执行的改写方案，供用户确认。
-  const rewritePlan = async (messages: RewriteChatMessage[], baseScriptId?: string): Promise<string> => {
-    if (!selectedProject || !selectedCase) {
-      throw new Error(t("actions.selectCaseFirst"))
-    }
-    const result = await request<RewritePlanResponse>(apiRoutes.scripts.rewritePlan(), {
-      method: "POST",
-      body: JSON.stringify({
-        projectId: selectedProject.id,
-        testCaseId: selectedCase.id,
-        baseScriptId,
-        messages,
-      }),
-    })
-    return result.data.plan
-  }
-
-  const generateScript = async (baseScriptId?: string, promptOverride?: string) => {
-    if (!selectedProject || !selectedCase) {
-      setError(t("actions.selectCaseBeforeGenerate"))
-      return
-    }
-    if (!lastTargetUrlId) {
-      setError(t("actions.selectTargetUrlFirst"))
-      return
-    }
-
-    setBusy(true)
-    setError(null)
-    setAgentSession(null)
-    try {
-      const result = await request<GenerateScriptResponse>(apiRoutes.scripts.generate(), {
-        method: "POST",
-        body: JSON.stringify({
-          projectId: selectedProject.id,
-          testCaseId: selectedCase.id,
-          prompt: promptOverride ?? prompt,
-          runTargetUrlId: lastTargetUrlId,
-          baseScriptId,
-        }),
-      })
-      setAgentSession({
-        id: result.data.sessionId,
-        projectId: selectedProject.id,
-        testCaseId: selectedCase.id,
-        mode: "generate",
-        status: "running",
-        verificationStatus: "idle",
-        steps: [],
-        preconditionSummary: [],
-        startedAt: new Date().toISOString(),
-      })
-    } catch (reason) {
-      if (await adoptAgentConflict(reason, "generate", { projectId: selectedProject.id, testCaseId: selectedCase.id })) {
-        return
-      }
-      setAgentSession(null)
-      setError((reason as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const repairScriptRun = async (runId: string) => {
-    setBusy(true)
-    setError(null)
-    setAgentSession(null)
-    try {
-      // 用例信息从 run 本身获取：从运行页深链接进入时可能没有“当前选中用例”，
-      // 且失败的 run 也未必属于当前选中的用例。
-      const run = (await request<ExecutionRun>(apiRoutes.runs.detail(runId))).data
-      setSelectedCaseId(run.testCaseId)
-      const result = await request<GenerateScriptResponse>(apiRoutes.runs.repair(runId), {
-        method: "POST",
-      })
-      setAgentSession({
-        id: result.data.sessionId,
-        projectId: run.projectId,
-        testCaseId: run.testCaseId,
-        mode: "generate",
-        status: "running",
-        verificationStatus: "idle",
-        steps: [],
-        preconditionSummary: [],
-        startedAt: new Date().toISOString(),
-      })
-    } catch (reason) {
-      setAgentSession(null)
-      setError((reason as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const startDirectAgent = async (targetUrlId: string) => {
-    if (!selectedProject || !selectedCase) {
-      setError(t("actions.selectCaseBeforeDirect"))
-      return
-    }
-
-    setBusy(true)
-    setError(null)
-    setAgentSession(null)
-    try {
-      const result = await request<GenerateScriptResponse>(apiRoutes.scripts.directExecute(), {
-        method: "POST",
-        body: JSON.stringify({
-          projectId: selectedProject.id,
-          testCaseId: selectedCase.id,
-          prompt,
-          runTargetUrlId: targetUrlId,
-        }),
-      })
-      setAgentSession({
-        id: result.data.sessionId,
-        projectId: selectedProject.id,
-        testCaseId: selectedCase.id,
-        mode: "direct",
-        status: "running",
-        verificationStatus: "idle",
-        steps: [],
-        preconditionSummary: [],
-        startedAt: new Date().toISOString(),
-      })
-    } catch (reason) {
-      if (await adoptAgentConflict(reason, "direct", { projectId: selectedProject.id, testCaseId: selectedCase.id })) {
-        return
-      }
-      setAgentSession(null)
-      setError((reason as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const startVerification = async (scriptId: string, targetUrlId: string) => {
+  const startVerification = async (scriptId: string, url?: string) => {
     if (!selectedProject || !selectedCase) {
       setError(t("actions.selectCaseScriptFirst"))
       return
@@ -341,7 +145,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
           projectId: selectedProject.id,
           testCaseId: selectedCase.id,
           scriptId,
-          targetUrlId,
+          url: url?.trim() || undefined,
           kind: "temporary",
         }),
       })
@@ -355,7 +159,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
     }
   }
 
-  const startRun = async (targetUrlId: string) => {
+  const startRun = async (url?: string) => {
     if (!selectedProject || !selectedCase?.latestScriptId) return
 
     setBusy(true)
@@ -371,7 +175,7 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
           projectId: selectedProject.id,
           testCaseId: selectedCase.id,
           scriptId: selectedCase.latestScriptId,
-          targetUrlId,
+          url: url?.trim() || undefined,
           kind: "temporary",
         }),
       })
@@ -481,16 +285,11 @@ export function useTestActions(params: WorkspaceActionParams, refreshWorkspace: 
   return {
     saveTestCase,
     deleteTestCase,
-    generateScript,
-    rewriteChat,
-    rewritePlan,
     startVerification,
     startRun,
     submitRunHumanInput,
     saveEditedScript,
     deleteScriptVersion,
     deleteScriptVersions,
-    repairScriptRun,
-    startDirectAgent,
   }
 }

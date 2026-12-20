@@ -1,4 +1,4 @@
-import type { AuthProfile, AuthProfileState, StorageStateSummary } from "@browsewright/shared"
+import type { AuthProfile, StorageStateSummary } from "@browsewright/shared"
 
 /**
  * Playwright storage state JSON 的最小结构（实际还有更多字段，这里只取我们要展示的）。
@@ -56,20 +56,16 @@ export function buildStorageStateSummary(storageStateJson?: string | null): Stor
   }
 }
 
-const decorateState = (state: AuthProfileState): AuthProfileState => ({
-  ...state,
-  storageStateSummary: buildStorageStateSummary(state.storageStateJson),
-  postLoginUrl: state.postLoginUrlOverride ?? state.postLoginUrlAuto,
-})
-
 /**
- * 给 AuthProfile 的每个 state 附上 storageStateSummary。
+ * 给 AuthProfile 附上 storageStateSummary 与最终生效的 postLoginUrl。
  */
 export function decorateAuthProfile<T extends AuthProfile | null | undefined>(profile: T): T {
   if (!profile) return profile
+  const p = profile as AuthProfile
   return {
-    ...profile,
-    states: (profile as AuthProfile).states.map(decorateState),
+    ...p,
+    storageStateSummary: buildStorageStateSummary(p.storageStateJson),
+    postLoginUrl: p.postLoginUrlOverride ?? p.postLoginUrlAuto ?? (p.url || undefined),
   } as T
 }
 

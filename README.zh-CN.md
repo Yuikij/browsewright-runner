@@ -23,7 +23,8 @@ Browsewright Runner 是 Browsewright 的本地执行节点。它在你自己的�
 [Playwright](https://playwright.dev) 的浏览器自动化任务，登录态和数据全部保存在
 本地，并提供一套 Web UI 和 API 来管理一切。
 
-- **AI 生成脚本** —— 描述一条测试用例，LLM Agent 会在真实页面上逐步探索，
+- **第三方 Agent 接入** —— 通过 MCP 调用已发布的自动化、诊断失败、调整计划。
+- **可选 AI 生成脚本** —— 描述一条测试用例，LLM Agent 会在真实页面上逐步探索，
   最终产出可回放的自动化脚本。兼容任何 OpenAI 风格的 API。
 - **本地 Web UI** —— 项目、测试用例、任务、实时运行、产物，全部在浏览器里管理。
   内置中英双语界面，顶栏一键切换。
@@ -34,6 +35,35 @@ Browsewright Runner 是 Browsewright 的本地执行节点。它在你自己的�
 - **运行与产物** —— 截图、HTML 报告，运行过程中还能实时观看浏览器画面。
 - **独立或联网** —— 可完全独立运行；也可以用设备令牌注册到 Browsewright Cloud。
 - **适合自托管** —— 可选的登录认证、多用户，以及敏感数据的静态加密。
+
+## 本地试用与 Agent 接入（开发版）
+
+空工作区选择「试跑订单示例」。浏览器在本机核对三行订单，自动发布 `demo_orders`，生成 CSV 和 HTML 报告。计划默认暂停。已有工作区可以直接从「自动化」进入流程和执行记录，或在「结果」查找文件。请先登录再访问受保护的报告链接。
+
+打开「连接 Agent」复制配置。在执行机上使用支持 stdio 的客户端，不用在 Runner 配置模型密钥。源码构建后，保持服务运行，在子模块目录按需选用下面一条命令。给客户端填写脚本绝对路径，将 `PROJECT_ID` 和 `RUN_ID` 换成实际编号。
+
+```bash
+node apps/server/dist/mcp/index.js
+node apps/server/dist/mcp/index.js --inspect PROJECT_ID
+node apps/server/dist/mcp/index.js --operate PROJECT_ID
+node apps/server/dist/mcp/cli.js PROJECT_ID list
+node apps/server/dist/mcp/cli.js PROJECT_ID diagnose '{"runId":"RUN_ID"}'
+```
+
+- 无参数时仅提供所有项目已经发布的业务工具。调用可能执行真实操作。
+- `--inspect` 提供 `bw_status`、`bw_list` 和 `bw_diagnose`。可以让 Agent 找出需要处理的任务，查看失败步骤和证据类型。
+- `--operate` 增加 `bw_schedule`。用 `bw_list` 返回的计划 ID 和 `updatedAt` 构造 `{"id":"…","expectedUpdatedAt":"…","action":"preview","dailyAt":"09:00"}`。预览按 Runner 时区计算。确认原计划可以替换后再使用 `reschedule`。暂停和恢复用 `pause`、`resume`，不传 `dailyAt`。冲突时重新读取，核对后再改。
+- 本版打包的 Bash 启动器可用 `browsewright-runner mcp` 或 `browsewright-runner ops` 代替前两段命令。运维仅支持本机，默认地址 `http://127.0.0.1:8787`，可用 `BROWSEWRIGHT_BASE_URL` 修改。开启登录时单独设置 `BROWSEWRIGHT_TOKEN` 为有效会话值。只给可信客户端使用。模式仅限制客户端工具集，持有会话的程序仍可访问原有 HTTP 接口。
+
+**可选 OCR**　安装 Tesseract 和相应语言包，把 `BROWSEWRIGHT_TESSERACT_BIN` 设为可执行文件绝对路径并重启 Runner。脚本可使用 `const { value } = await ai.readText({selector:"#total",format:"integer",language:"eng"})`。默认读取英文文本，中文需自行安装相应语言包。每次脚本执行最多 8 次，每块最多 200 万像素，识别进程超时 5 秒。未配置时返回 `OCR_DISABLED`，不会请求云模型。先用 DOM 读取可选中的文字，识别金额要交叉校验。
+
+### 固定版本与独立授权
+
+打开测试用例，单独运行最新脚本后展开「发布与版本」，核对输出再发布。任务、登录刷新和 API 将使用固定版本。回滚时保留历史。未发布的用例沿用最新脚本。
+
+在「连接 Agent」下按用途签发 30 天凭据，在客户端设置 `BROWSEWRIGHT_AGENT_TOKEN`，可随时撤销。优先使用独立凭据。另有 `--propose PROJECT_ID` 用于提交待审脚本建议，`--published PROJECT_ID` 仅调用已固定且已开启 API 的工具。新版服务端按凭据校验项目与权限。登录关闭时不持有凭据的本机进程仍可访问原有 HTTP 接口。
+
+计划错过执行时会提示核对，不会自动补跑。HTTP 调用可以附带 `Idempotency-Key`，在相同身份下重复发送同一请求可取回原成功结果。遇到 409 请先核对原操作。
 
 ## 快速开始
 

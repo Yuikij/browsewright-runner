@@ -1,4 +1,4 @@
-import { mkdir, readdir } from "node:fs/promises"
+import { access, mkdir, readdir, unlink, writeFile } from "node:fs/promises"
 import { basename, extname, join } from "node:path"
 import type { Browser, BrowserContext, Page } from "@playwright/test"
 import type { ExecutionRun, RunArtifact } from "@browsewright/shared"
@@ -21,6 +21,7 @@ const ARTIFACT_KIND_BY_EXT: Record<string, RunArtifact["kind"]> = {
   ".htm": "report",
   ".md": "report",
   ".txt": "report",
+  ".csv": "report",
 }
 // 持久 profile 串行锁：同一 userDataDir 同时只能被一个 Chrome 打开（Chrome 锁 profile 目录）。
 const profileLocks = new Map<string, Promise<void>>()
@@ -259,10 +260,11 @@ export const createRunnerSession = async ({
     }
     browser = context.browser()
     await phase(`持久浏览器上下文已启动（耗时 ${sinceStart()}）`)
-    // 向后兼容：首次（目录还空）用已有 storageState 播种 cookie/localStorage，
-    // 之后登录态由目录自身保留，不再依赖注入。已有 cookie 则跳过，避免覆盖最新态。
-    if (storageStateJson) {
-      await seedPersistentContext(context, storageStateJson).catch(() => undefined)
+    // 向后兼容：首次（目录还空）用已有 storageState 播种 cookie/localStorage；
+    // 若存在 .reseed-storage-state 标记（刚通过插件/CDP 导入新登录态），强制写入新 cookies 后移除标记。
+    const seedNote = await applyStorageStateToPersistentContext(context, userDataDir!, storageStateJson)
+    if (seedNote) {
+      await phase(seedNote)
     }
   } else {
     await phase(`启动浏览器（耗时 ${sinceStart()}）…`)
@@ -305,6 +307,16 @@ export const createRunnerSession = async ({
     } else {
       page = await context.newPage()
     }
+    // Keep only the final main-document status. Failed resources such as icons do not diagnose a page.
+    page.on("response", response=>{
+      const req=response.request()
+      if(!req.isNavigationRequest()||req.resourceType()!=="document")return
+      try{
+        if(req.frame()!==page.mainFrame())return
+        const init=run.steps[initStepIndex]
+        if(init)init.navigation={status:response.status(),challenge:response.headers()["cf-mitigated"]==="challenge"}
+      }catch{ /* Navigation may be detached before the event is delivered. */ }
+    })
     const video = page.video()
     await phase(`浏览器页面就绪（耗时 ${sinceStart()}），建立实时预览推流…`)
     const liveStream = await createCdpLiveStreamer(page, onLiveViewportEvent)
@@ -358,6 +370,35 @@ export const createRunnerSession = async ({
     releaseLock?.()
     throw err
   }
+}
+
+/**
+ * 持久 profile 播种/重灌：
+ * - 若存在 `.reseed-storage-state` 标记（插件/CDP 刚导入新登录态），强制 addCookies 后移除标记；
+ * - 否则仅在目录为空时用 storageState 首次播种，不覆盖已有会话/旋转 token。
+ */
+export const applyStorageStateToPersistentContext = async (
+  context: BrowserContext,
+  userDataDir: string,
+  storageStateJson?: string,
+): Promise<string | undefined> => {
+  if (!storageStateJson) return undefined
+  const reseedMarker = join(userDataDir, ".reseed-storage-state")
+  const shouldForceReseed = await access(reseedMarker).then(() => true, () => false)
+  if (shouldForceReseed) {
+    try {
+      const parsed = JSON.parse(storageStateJson) as { cookies?: Parameters<BrowserContext["addCookies"]>[0] }
+      if (Array.isArray(parsed.cookies) && parsed.cookies.length > 0) {
+        await context.addCookies(parsed.cookies)
+        return `已从最新导入的登录态强制更新持久 profile（${parsed.cookies.length} 个 Cookie）`
+      }
+    } finally {
+      await unlink(reseedMarker).catch(() => undefined)
+    }
+    return undefined
+  }
+  await seedPersistentContext(context, storageStateJson).catch(() => undefined)
+  return undefined
 }
 
 /**
@@ -438,11 +479,17 @@ export const failRunnerSession = async (
 ) => {
   const failedIndex = run.steps.findIndex((item) => item.status === "running")
   const failureShot = await captureStepScreenshot(session.page, run.id, session.runDir, "99-failure.png").catch(() => undefined)
+  const failureAria = await session.page.locator("body").ariaSnapshot({ timeout: 3000 }).catch(() => undefined)
+  if (failureAria) {
+    const maxChars = 24_000
+    const body = failureAria.length > maxChars ? `${failureAria.slice(0, maxChars)}\n... [truncated]` : failureAria
+    await writeFile(join(session.runDir, "99-failure-aria.txt"), `# URL: ${session.page.url()}\n\n${body}`, "utf8").catch(
+      () => undefined,
+    )
+  }
   if (failedIndex >= 0) {
     await markRunStep(run, failedIndex, "failed", onUpdate, error.message, failureShot)
   }
-  run.status = "failed"
-  run.finishedAt = now()
   run.logs.push(`[${new Date().toLocaleTimeString()}] 执行失败: ${error.message}`)
   if (session.traceEnabled) {
     await session.context.tracing.stop({ path: join(session.runDir, "trace.zip") }).catch(() => undefined)
@@ -451,5 +498,7 @@ export const failRunnerSession = async (
   await closeSessionBrowser(session)
   const artifacts = await readdir(session.runDir).catch(() => [])
   run.artifacts = scanArtifacts(run.id, artifacts)
+  run.status = "failed"
+  run.finishedAt = now()
   await onUpdate()
 }

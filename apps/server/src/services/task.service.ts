@@ -34,18 +34,21 @@ export class TaskService {
       if (!testCase || testCase.projectId !== projectId) {
         throw new Error(`任务第 ${index + 1} 项引用的测试用例不存在或不属于当前项目。`)
       }
-      let targetUrlId = item.targetUrlId?.trim() || undefined
-      if (targetUrlId) {
-        const targetUrl = this.db.getTargetUrl(targetUrlId)
-        if (!targetUrl || targetUrl.projectId !== projectId) {
-          throw new Error(`任务第 ${index + 1} 项的初始 URL 不存在或不属于当前项目。`)
+      let authProfileId: string | null | undefined = item.authProfileId
+      if (authProfileId === "") authProfileId = undefined
+      if (typeof authProfileId === "string") {
+        const profile = this.db.getAuthProfile(authProfileId)
+        if (!profile || profile.projectId !== projectId) {
+          throw new Error(`任务第 ${index + 1} 项的登录态不存在或不属于当前项目。`)
         }
       }
+      const url = item.url?.trim() || undefined
       const onFailure = item.onFailure === "continue" ? "continue" : undefined
+      const when = item.when === "always" ? "always" : undefined
       const stealth = typeof item.stealth === "boolean" ? item.stealth : undefined
       // 首个用例总是全新会话；仅在 index>0 且显式开启时保留续用标记。
       const continueSession = index > 0 && item.continueSession === true ? true : undefined
-      return { caseId, targetUrlId, onFailure, continueSession, stealth }
+      return { caseId, authProfileId, url, onFailure, when, continueSession, stealth }
     })
   }
 

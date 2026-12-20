@@ -4,7 +4,8 @@ import { store } from "../store.js"
 
 export async function outboxRoutes(app: FastifyInstance) {
   app.get("/outbox", async (request): Promise<ApiEnvelope<OutboxItem[]>> => {
-    const limit = Number((request.query as { limit?: string } | undefined)?.limit) || 60
-    return { data: store.getOutbox(limit) }
+    const { limit, projectId } = request.query as { limit?: string; projectId?: string }
+    if (projectId !== undefined && (typeof projectId !== "string" || !projectId)) return { data: [] }
+    return { data: store.getOutbox(Number(limit) || 60, projectId) }
   })
 }

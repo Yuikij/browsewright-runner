@@ -129,6 +129,7 @@ export class SchedulerService {
   start() {
     if (this.started) return
     this.started = true
+    this.db.delivery.reconcile()
     const all = this.db.listAllScheduleTriggers()
     const enabledCount = all.filter((t) => t.enabled).length
     log.info("scheduler.started", {
@@ -137,6 +138,11 @@ export class SchedulerService {
     })
     for (const trigger of all) {
       if (!trigger.enabled) continue
+      const target=trigger.nextFireAt??(trigger.kind==="at"?trigger.atTime:undefined)
+      if(target && Date.parse(target)<=Date.now()){
+        // Keep the first overdue occurrence. Never replay a backlog of implicit side effects.
+        this.db.delivery.claim(trigger.id,new Date(target).toISOString(),"missed")
+      }
       this.rescheduleTrigger(trigger.id)
     }
   }
@@ -169,7 +175,7 @@ export class SchedulerService {
     if (this.started) {
       this.rescheduleTrigger(saved.id)
     }
-    return saved
+    return this.db.getScheduleTrigger(id) ?? saved
   }
 
   delete(id: string) {
@@ -181,6 +187,7 @@ export class SchedulerService {
     this.db.setScheduleTriggerEnabled(id, enabled)
     if (!enabled) {
       this.clearHandle(id)
+      this.db.updateScheduleTriggerNextFireAt(id, null)
     } else if (this.started) {
       this.rescheduleTrigger(id)
     }
@@ -214,6 +221,7 @@ export class SchedulerService {
     const trigger = this.db.getScheduleTrigger(id)
     if (!trigger || !trigger.enabled) {
       if (trigger) {
+        this.db.updateScheduleTriggerNextFireAt(id, null)
         log.info("scheduler.trigger_disabled", {
           triggerId: id,
           projectId: trigger.projectId,
@@ -226,7 +234,7 @@ export class SchedulerService {
 
     // firedTarget 存在时（cron 刚触发完的重排），从刚触发的目标时刻之后算下一次，
     // 避免 deadline 提前触发后从"现在（早于目标）"又算出同一目标而无限重触发。
-    const nextFireDate = this.computeNextFireTime(trigger, firedTarget)
+    const nextFireDate = this.computeNextFireTime(trigger, firedTarget ? new Date(Math.max(Date.now(),firedTarget.getTime())) : undefined)
     if (!nextFireDate) {
       log.info("scheduler.trigger_parked", {
         triggerId: id,
@@ -299,6 +307,12 @@ export class SchedulerService {
       })
       return
     }
+    const key=targetAt.toISOString()
+    if(!this.db.delivery.claim(id,key)){
+      if(trigger.kind==="cron")this.rescheduleTrigger(id,targetAt)
+      else this.setEnabled(id,false)
+      return
+    }
     const nowIso = now()
     // deadline 任务：把目标时刻（触发器时间）作为 deadlineAt 下传，任务在正文前卡到此刻执行。
     const isDeadline = task.executionMode?.kind === "deadline"
@@ -315,6 +329,7 @@ export class SchedulerService {
       skippedActiveRun: hasActiveRun,
     })
     if (hasActiveRun) {
+      this.db.delivery.settle(id,key,"missed")
       log.info("scheduler.trigger_fire_skipped_active_run", {
         triggerId: id,
         projectId: trigger.projectId,
@@ -328,6 +343,7 @@ export class SchedulerService {
           scheduleTriggerId: trigger.id,
           deadlineAt: isDeadline ? targetAt.toISOString() : undefined,
         })
+        this.db.delivery.settle(id,key,"started",taskRun.id)
         log.info("scheduler.trigger_started_task_run", {
           triggerId: id,
           projectId: trigger.projectId,
@@ -336,12 +352,21 @@ export class SchedulerService {
           status: taskRun?.status ?? null,
         })
       } catch (err) {
+        this.db.delivery.settle(id,key,"failed")
         log.warn("scheduler.trigger_start_task_run_failed", {
           triggerId: id,
           projectId: trigger.projectId,
           taskId: trigger.taskId,
           error: err,
         })
+        // No task run was accepted. Leave a missed one-shot visible for manual recovery.
+        if (trigger.kind === "at") {
+          this.clearHandle(id)
+          this.db.updateScheduleTriggerNextFireAt(id, null)
+          return
+        }
+        this.rescheduleTrigger(id, targetAt)
+        return
       }
     }
     if (trigger.kind === "at") {

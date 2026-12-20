@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
 
-import type { ExecutionStep, ExecutionRun, PersistedTaskControlCommand, TaskKind } from "@browsewright/shared"
+import type { ExecutionStep, ExecutionRun, TaskKind } from "@browsewright/shared"
 import type { ReadyWorkspaceController } from "../useWorkspaceController"
 import { request } from "../api"
 import { apiRoutes } from "../apiRoutes"
@@ -34,14 +34,8 @@ export function RunsSection({ controller }: RunsSectionProps) {
   
   // Custom view states for RunsSection
   const [statusFilter, setStatusFilter] = useState<"all" | "running" | "passed" | "failed">("all")
-  const [detailTab, setDetailTab] = useState<"steps" | "logs" | "meta" | "control">("steps")
+  const [detailTab, setDetailTab] = useState<"steps" | "logs" | "meta">("steps")
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
-  const [controlCommands, setControlCommands] = useState<PersistedTaskControlCommand[]>([])
-  const [controlCommandsLoading, setControlCommandsLoading] = useState(false)
-  const [controlCommandsError, setControlCommandsError] = useState<string | null>(null)
-  const [projectControlCommands, setProjectControlCommands] = useState<PersistedTaskControlCommand[]>([])
-  const [projectControlCommandsLoading, setProjectControlCommandsLoading] = useState(false)
-  const [projectControlCommandsError, setProjectControlCommandsError] = useState<string | null>(null)
 
   const runCaseMap = useMemo(() => new Map(allCases.map((item) => [item.id, item])), [allCases])
   const taskMap = useMemo(() => new Map(tasks.map((item) => [item.id, item])), [tasks])
@@ -64,16 +58,41 @@ export function RunsSection({ controller }: RunsSectionProps) {
     }))
   }, [taskRuns, executionRuns])
 
-  // Filter task runs based on selected status tab
-  const filteredTaskRuns = useMemo(() => {
-    return taskRunsWithCurrentRun.filter(({ taskRun }) => {
+  const standaloneRuns = useMemo(
+    () => executionRuns.filter((run) => !run.taskRunId),
+    [executionRuns],
+  )
+
+  const timelineItems = useMemo(() => {
+    const items = [
+      ...taskRunsWithCurrentRun.map(({ taskRun, currentRun }) => ({
+        kind: "workflow" as const,
+        id: taskRun.id,
+        status: taskRun.status,
+        startedAt: taskRun.startedAt,
+        taskRun,
+        currentRun,
+      })),
+      ...standaloneRuns.map((run) => ({
+        kind: "script" as const,
+        id: run.id,
+        status: run.status,
+        startedAt: run.startedAt,
+        run,
+      })),
+    ]
+    return items.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+  }, [taskRunsWithCurrentRun, standaloneRuns])
+
+  const filteredTimelineItems = useMemo(() => {
+    return timelineItems.filter((item) => {
       if (statusFilter === "all") return true
-      if (statusFilter === "running") return taskRun.status === "running" || taskRun.status === "queued"
-      if (statusFilter === "passed") return taskRun.status === "passed"
-      if (statusFilter === "failed") return taskRun.status === "failed"
+      if (statusFilter === "running") return item.status === "running" || item.status === "queued" || item.status === "awaiting_human"
+      if (statusFilter === "passed") return item.status === "passed"
+      if (statusFilter === "failed") return item.status === "failed"
       return true
     })
-  }, [taskRunsWithCurrentRun, statusFilter])
+  }, [timelineItems, statusFilter])
 
   const currentTaskRuns = useMemo(() => {
     if (!activeTaskRun) {
@@ -138,70 +157,6 @@ export function RunsSection({ controller }: RunsSectionProps) {
     setHumanInputValue("")
   }, [awaitingHumanRun?.id, awaitingHumanRun?.pendingHumanHandoff?.id])
 
-  const refreshControlCommands = useCallback(async () => {
-    if (!activeControlTarget) {
-      setControlCommands([])
-      setControlCommandsError(null)
-      setControlCommandsLoading(false)
-      return
-    }
-
-    setControlCommandsLoading(true)
-    setControlCommandsError(null)
-    try {
-      const response = await request<PersistedTaskControlCommand[]>(
-        apiRoutes.taskControlCommands.list({
-          taskKind: activeControlTarget.kind,
-          taskId: activeControlTarget.id,
-          limit: 20,
-        }),
-      )
-      setControlCommands(response.data)
-    } catch (error) {
-      setControlCommandsError((error as Error).message)
-    } finally {
-      setControlCommandsLoading(false)
-    }
-  }, [activeControlTarget])
-
-  useEffect(() => {
-    void refreshControlCommands()
-  }, [refreshControlCommands])
-
-  const refreshProjectControlCommands = useCallback(async () => {
-    if (!selectedProject?.id) {
-      setProjectControlCommands([])
-      setProjectControlCommandsError(null)
-      setProjectControlCommandsLoading(false)
-      return
-    }
-
-    setProjectControlCommandsLoading(true)
-    setProjectControlCommandsError(null)
-    try {
-      const response = await request<PersistedTaskControlCommand[]>(
-        apiRoutes.taskControlCommands.list({
-          projectId: selectedProject.id,
-          limit: 12,
-        }),
-      )
-      setProjectControlCommands(response.data)
-    } catch (error) {
-      setProjectControlCommandsError((error as Error).message)
-    } finally {
-      setProjectControlCommandsLoading(false)
-    }
-  }, [selectedProject?.id])
-
-  useEffect(() => {
-    void refreshProjectControlCommands()
-  }, [refreshProjectControlCommands])
-
-  const handleControlSettled = useCallback(() => {
-    void refreshControlCommands()
-    void refreshProjectControlCommands()
-  }, [refreshControlCommands, refreshProjectControlCommands])
-
   const handleOpenTask = (taskRunId: string, run?: ExecutionRun | null) => {
     setActiveTaskRunId(taskRunId)
     if (run) {
@@ -265,16 +220,15 @@ export function RunsSection({ controller }: RunsSectionProps) {
         executionFailCount={executionFailCount}
         executionPassCount={executionPassCount}
         executionRuns={executionRuns}
-        filteredTaskRuns={filteredTaskRuns}
+        filteredTimelineItems={filteredTimelineItems}
         hasActiveExecution={hasActiveExecution}
         onClearRuns={() => clearRuns(selectedProject.id)}
+        onDeleteRun={handleDeleteRun}
         onDeleteTemporaryRun={handleDeleteRun}
         onOpenTask={handleOpenTask}
         onOpenTemporaryRun={handleOpenTemporaryRun}
+        standaloneCount={standaloneRuns.length}
         temporaryRuns={temporaryRuns}
-        projectControlCommands={projectControlCommands}
-        projectControlCommandsError={projectControlCommandsError}
-        projectControlCommandsLoading={projectControlCommandsLoading}
         runCaseMap={runCaseMap}
         statusFilter={statusFilter}
         taskMap={taskMap}
@@ -290,9 +244,6 @@ export function RunsSection({ controller }: RunsSectionProps) {
       activeTaskRun={activeTaskRun}
       awaitingHumanRun={awaitingHumanRun}
       busy={busy}
-      controlCommands={controlCommands}
-      controlCommandsError={controlCommandsError}
-      controlCommandsLoading={controlCommandsLoading}
       currentCase={currentCase ?? null}
       currentTaskRuns={currentTaskRuns}
       detailTab={detailTab}
@@ -302,10 +253,9 @@ export function RunsSection({ controller }: RunsSectionProps) {
       humanInputValue={humanInputValue}
       lightboxUrl={lightboxUrl}
       onBack={() => setViewMode("list")}
-      onControlSettled={handleControlSettled}
+      onControlSettled={() => undefined}
       onHumanInputChange={setHumanInputValue}
-      onOpenWorkbenchRepair={(runId) => {
-        controller.repairScriptRun(runId)
+      onOpenWorkbenchRepair={() => {
         controller.setActiveSection("workbench")
       }}
       onDeleteRun={handleDeleteRun}

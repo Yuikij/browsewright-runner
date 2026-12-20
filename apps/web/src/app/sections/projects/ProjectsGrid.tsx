@@ -19,13 +19,12 @@ function getGitBadgeInfo(url: string | undefined) {
 }
 
 export function ProjectsGrid({ controller, setIsEditing, setEditTab, confirmDeleteId, setConfirmDeleteId }: ProjectsGridProps) {
-  const { projects, selectedProject, projectWorkspace, busy, deleteProject, setSelectedProjectId, setProjectForm, setWorkspaceForm, setActiveSection } = controller
+  const { projects, selectedProject, busy, deleteProject, setSelectedProjectId, setProjectForm, setActiveSection } = controller
   
   return (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
         {projects.map((project) => {
           const isActive = project.id === selectedProject.id
-          const gitInfo = getGitBadgeInfo(projectWorkspace?.gitRepoUrl)
 
           // Status Badge Color
           let statusClass = "bg-secondary text-secondary-foreground"
@@ -96,50 +95,6 @@ export function ProjectsGrid({ controller, setIsEditing, setEditTab, confirmDele
                     <span className="text-muted-foreground/40 italic">{t("proj.notConfigured")}</span>
                   )}
                 </div>
-
-                {/* Git URL */}
-                <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                  <span className="material-symbols-outlined text-sm shrink-0">code</span>
-                  <span className="text-muted-foreground/60 w-16 select-none shrink-0">{t("proj.metaWorkspace")}</span>
-                  {project.id === selectedProject.id && projectWorkspace ? (
-                    <div className="flex items-center gap-1.5 truncate flex-1">
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold border shrink-0 bg-primary/10 text-primary border-primary/20">
-                        {projectWorkspace.sourceKind}
-                      </span>
-                      <span className="font-mono truncate" title={projectWorkspace.managedRoot}>
-                        {projectWorkspace.managedRoot}
-                      </span>
-                    </div>
-                  ) : projectWorkspace?.gitRepoUrl ? (
-                    <div className="flex items-center gap-1.5 truncate flex-1">
-                      <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold border shrink-0 ${gitInfo?.color || "bg-secondary text-secondary-foreground border-border"}`}>
-                        {gitInfo?.name || "Git"}
-                      </span>
-                      <span className="font-mono truncate" title={projectWorkspace?.gitRepoUrl}>
-                        {projectWorkspace?.gitRepoUrl}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-muted-foreground/40 italic">{t("proj.notLinked")}</span>
-                  )}
-                </div>
-
-                {/* Local Path */}
-                <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                  <span className="material-symbols-outlined text-sm shrink-0">sync</span>
-                  <span className="text-muted-foreground/60 w-16 select-none shrink-0">{t("proj.metaSyncStatus")}</span>
-                  {project.id === selectedProject.id && projectWorkspace ? (
-                    <span className="font-mono text-foreground truncate flex-1" title={projectWorkspace.lastError ?? projectWorkspace.status}>
-                      {projectWorkspace.status}{projectWorkspace.lastSyncedAt ? ` · ${formatDateTime(projectWorkspace.lastSyncedAt)}` : ""}
-                    </span>
-                  ) : projectWorkspace?.localSourcePath ? (
-                    <span className="font-mono text-foreground truncate flex-1" title={projectWorkspace?.localSourcePath}>
-                      {projectWorkspace?.localSourcePath}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground/40 italic">{t("proj.notSpecified")}</span>
-                  )}
-                </div>
               </div>
 
               {/* Case Count & Last Updated */}
@@ -205,21 +160,6 @@ export function ProjectsGrid({ controller, setIsEditing, setEditTab, confirmDele
                           description: project.description,
                           testBaseUrl: project.testBaseUrl ?? "",
                           version: project.version ?? "",
-                        })
-                        setWorkspaceForm(project.id === selectedProject.id && projectWorkspace ? {
-                          sourceKind: projectWorkspace.sourceKind,
-                          gitRepoUrl: projectWorkspace.gitRepoUrl ?? "",
-                          localSourcePath: projectWorkspace.localSourcePath ?? "",
-                          branch: projectWorkspace.branch ?? "",
-                          ref: projectWorkspace.ref ?? "",
-                          gitAuthProfileId: projectWorkspace.gitAuthProfileId ?? "",
-                        } : {
-                          sourceKind: projectWorkspace?.gitRepoUrl ? "git" : "local_path",
-                          gitRepoUrl: projectWorkspace?.gitRepoUrl ?? "",
-                          localSourcePath: projectWorkspace?.localSourcePath ?? "",
-                          branch: "",
-                          ref: "",
-                          gitAuthProfileId: "",
                         })
                         setEditTab("basic")
                         setIsEditing(true)

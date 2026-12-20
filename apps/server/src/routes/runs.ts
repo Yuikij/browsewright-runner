@@ -4,8 +4,6 @@ import type {
   ApiEnvelope,
   ConflictTaskResponse,
   ExecutionRun,
-  GenerateScriptResponse,
-  PersistedTaskControlCommand,
   StartRunRequest,
   StartRunResponse,
   StartVerificationRequest,
@@ -13,7 +11,6 @@ import type {
   TaskRun,
 } from "@browsewright/shared"
 import { store } from "../store.js"
-import { getRequestLlmOwnerKey } from "../auth.js"
 import { createSseStream } from "../sse.js"
 import { buildTaskConflictResponse, isTaskConflictError } from "./conflicts.js"
 
@@ -30,27 +27,14 @@ const withRunConflict = async (conflictId: string, base: ConflictTaskResponse): 
 })
 
 export async function runsRoutes(app: FastifyInstance) {
-  app.get("/task-control-commands", async (request): Promise<ApiEnvelope<PersistedTaskControlCommand[]>> => {
-    const query = z.object({
-      projectId: z.string().optional(),
-      taskKind: z.enum(["agent", "run", "task-run", "recorder"]).optional(),
-      taskId: z.string().optional(),
-      status: z.enum(["requested", "applied", "rejected", "orphaned"]).optional(),
-      limit: z.coerce.number().int().min(1).max(200).optional(),
-    }).parse(request.query)
-
-    return {
-      data: store.listTaskControlCommands(query),
-    }
-  })
-
   app.post("/runs", async (request, reply): Promise<ApiEnvelope<StartRunResponse | RunStartupConflictResponse> | void> => {
     const body = z
       .object({
         projectId: z.string(),
         testCaseId: z.string(),
         scriptId: z.string(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
+        authProfileId: z.string().nullable().optional(),
         kind: z.enum(["execution", "verification", "temporary"]).optional(),
         taskRunId: z.string().optional(),
         batchOrder: z.number().int().optional(),
@@ -60,7 +44,7 @@ export async function runsRoutes(app: FastifyInstance) {
     try {
       return {
         data: {
-          run: await store.startRun({ ...body, llmOwnerKey: getRequestLlmOwnerKey(request) }),
+          run: await store.startRun(body),
         },
       }
     } catch (err) {
@@ -80,14 +64,15 @@ export async function runsRoutes(app: FastifyInstance) {
         projectId: z.string(),
         testCaseId: z.string(),
         scriptId: z.string(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
+        authProfileId: z.string().nullable().optional(),
       })
       .parse(request.body) as StartVerificationRequest
 
     try {
       return {
         data: {
-          run: await store.startVerification({ ...body, llmOwnerKey: getRequestLlmOwnerKey(request) }),
+          run: await store.startVerification(body),
         },
       }
     } catch (err) {
@@ -193,43 +178,6 @@ export async function runsRoutes(app: FastifyInstance) {
   
     return {
       data: await store.submitRunHumanInput(params.runId, body.handoffId, body.value),
-    }
-  })
-
-  app.post("/runs/:runId/repair", async (request, reply): Promise<ApiEnvelope<GenerateScriptResponse> | void> => {
-    const params = z.object({ runId: z.string() }).parse(request.params)
-  
-    const run = await store.getRun(params.runId)
-    if (!run) {
-      reply.code(404)
-      return { error: { message: "Run not found" } } as any
-    }
-
-    const testCase = await store.getTestCase(run.testCaseId)
-    const script = await store.getScript(run.scriptId)
-    if (!testCase || !script) {
-      reply.code(400)
-      return { error: { message: "Test Case or Script not found" } } as any
-    }
-
-    const originalPrompt = script.prompt || "// 暂无原始 Prompt"
-    const repairPrompt = store.buildRepairPrompt(testCase, run, originalPrompt)
-
-    const sessionId = `agent_${Math.random().toString(36).slice(2, 10)}`
-    void store.runScriptAgent({
-      projectId: run.projectId,
-      testCaseId: run.testCaseId,
-      prompt: repairPrompt,
-      runTargetUrlId: run.targetUrlId,
-      baseScriptId: run.scriptId,
-      sessionId,
-      llmOwnerKey: getRequestLlmOwnerKey(request),
-    })
-
-    return {
-      data: {
-        sessionId,
-      },
     }
   })
 

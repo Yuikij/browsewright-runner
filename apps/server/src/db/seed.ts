@@ -1,4 +1,3 @@
-import { buildDefaultSession } from "./shared.js"
 import type { PersistedState } from "./types.js"
 
 export const createSeedState = (_appOrigin: string): PersistedState => ({
@@ -12,8 +11,4 @@ export const createSeedState = (_appOrigin: string): PersistedState => ({
   taskRuns: [],
   recorderSessions: [],
   authProfiles: [],
-  llmSession: buildDefaultSession(),
-  llmSecrets: {
-    copilot: {},
-  },
 })

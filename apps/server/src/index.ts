@@ -1,11 +1,12 @@
+import { deliveryRoutes } from "./routes/delivery.js"
+import { automationRoutes } from "./routes/automations.js"
 import { modulesRoutes } from "./routes/modules.js"
-import { gitAuthRoutes } from "./routes/gitAuth.js"
 import { recorderRoutes } from "./routes/recorder.js"
-import { agentRoutes } from "./routes/agent.js"
-import { llmRoutes } from "./routes/llm.js"
+import { settingsRoutes } from "./routes/settings.js"
 import { runsRoutes } from "./routes/runs.js"
 import { outboxRoutes } from "./routes/outbox.js"
 import { tasksRoutes } from "./routes/tasks.js"
+import { taskCollectionsRoutes } from "./routes/taskCollections.js"
 import { testCasesRoutes } from "./routes/testCases.js"
 import { caseApiRoutes } from "./routes/caseApi.js"
 import { projectsRoutes } from "./routes/projects.js"
@@ -96,6 +97,7 @@ const contentTypeByExt: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".htm": "text/html; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
 }
 
 const resolveArtifactFile = async (relativePath: string) => {
@@ -135,7 +137,7 @@ await app.register(cors, {
 
 await app.register(websocket)
 await app.register(multipart)
-registerAuthHook(app, (token) => store.resolveUserBySessionToken(token))
+registerAuthHook(app, (token) => store.resolveUserBySessionToken(token), token=>store.delivery.resolve(token))
 
 app.addHook("onRequest", async (request, reply) => {
   reply.header("x-request-id", request.id)
@@ -181,7 +183,9 @@ app.route({
     }
 
     const contentType = contentTypeByExt[extname(resolved.filePath).toLowerCase()] ?? "application/octet-stream"
-    reply.header("cache-control", "public, max-age=60")
+    reply.header("cache-control", "private, no-store")
+    reply.header("x-content-type-options", "nosniff")
+    if (contentType.startsWith("text/html")) reply.header("content-security-policy", "sandbox allow-scripts")
     reply.header("accept-ranges", "bytes")
     reply.type(contentType)
 
@@ -243,21 +247,9 @@ const metricsLines = (values: ReturnType<typeof store.getMetricsSnapshot>) => {
     "# HELP browsewright_task_runs_active_total Active task-run count.",
     "# TYPE browsewright_task_runs_active_total gauge",
     `browsewright_task_runs_active_total ${values.activeTaskRuns}`,
-    "# HELP browsewright_agents_active_total Active agent session count.",
-    "# TYPE browsewright_agents_active_total gauge",
-    `browsewright_agents_active_total ${values.activeAgents}`,
     "# HELP browsewright_recorders_active_total Active recorder session count.",
     "# TYPE browsewright_recorders_active_total gauge",
     `browsewright_recorders_active_total ${values.activeRecorders}`,
-    "# HELP browsewright_task_leases_active_total Active task lease count.",
-    "# TYPE browsewright_task_leases_active_total gauge",
-    `browsewright_task_leases_active_total ${values.activeLeases}`,
-    "# HELP browsewright_task_leases_recovering_total Recovering task lease count.",
-    "# TYPE browsewright_task_leases_recovering_total gauge",
-    `browsewright_task_leases_recovering_total ${values.recoveringLeases}`,
-    "# HELP browsewright_task_leases_expired_total Expired active task lease count.",
-    "# TYPE browsewright_task_leases_expired_total gauge",
-    `browsewright_task_leases_expired_total ${values.expiredActiveLeases}`,
     "# HELP process_resident_memory_bytes Resident set size in bytes.",
     "# TYPE process_resident_memory_bytes gauge",
     `process_resident_memory_bytes ${memory.rss}`,
@@ -300,17 +292,18 @@ for (const path of ["/metrics", "/api/metrics"]) {
 
 await app.register(async (api) => {
   await api.register(authRoutes)
+  await api.register(automationRoutes)
+  await api.register(deliveryRoutes)
   await api.register(dashboardRoutes)
   await api.register(projectsRoutes)
   await api.register(testCasesRoutes)
   await api.register(caseApiRoutes)
   await api.register(tasksRoutes)
+  await api.register(taskCollectionsRoutes)
   await api.register(runsRoutes)
   await api.register(outboxRoutes)
-  await api.register(llmRoutes)
-  await api.register(agentRoutes)
+  await api.register(settingsRoutes)
   await api.register(recorderRoutes)
-  await api.register(gitAuthRoutes)
   await api.register(modulesRoutes)
   await api.register(authProfilesRoutes)
   await api.register(authLoginSandboxRoutes)
@@ -345,7 +338,21 @@ process.on("unhandledRejection", (reason, promise) => {
   log.error("process.unhandled_rejection", { reason })
 })
 
-app.listen({ port, host: "0.0.0.0" })
+app.addHook("onClose", async () => {
+  await store.closePlaywrightBridge()
+})
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void store
+      .closePlaywrightBridge()
+      .catch(() => undefined)
+      .finally(() => app.close().catch(() => undefined))
+      .finally(() => process.exit(0))
+  })
+}
+
+app.listen({ port, host: "127.0.0.1" })
   .then((address) => {
     if (process.env.BROWSEWRIGHT_CLOUD_URL && process.env.BROWSEWRIGHT_DEVICE_TOKEN) {
       startCloudClient({

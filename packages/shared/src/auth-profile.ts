@@ -32,44 +32,38 @@ export interface AuthProfile {
   projectId: Identifier
   name: string
   description?: string
-  /** 登录用例：刷新登录态时单独执行这一条用例（可自带前置用例），抓取其结束时的 storageState。 */
-  sourceCaseId: Identifier
+  /** 该登录态绑定的站点/环境 URL（1:1）。脚本或工作流步骤使用该登录态时，默认以它为 baseUrl。 */
+  url: string
+  /** 该身份回放/执行时是否默认使用反检测有头模式（真实 Chrome）。默认 false。 */
+  needsStealth?: boolean
+  /** 可选登录用例：配置后可自动运行刷新登录态；使用 CDP / 手动登录采集时可留空。 */
+  sourceCaseId?: Identifier
   validationScriptId?: Identifier
-  /** 失效校验脚本（与 URL 无关，复用于所有 targetUrl）。 */
+  /** 失效校验脚本（仅在非持久 profile 模式下运行）。 */
   validationScript?: string
   validationScriptGeneratedAt?: string
-  /** 一个登录态 × 多个目标 URL：每个 URL 一份独立的 storageState。 */
-  states: AuthProfileState[]
+  /** Playwright storageState JSON（加密落盘，对外接口按需脱敏）。 */
+  storageStateJson?: string
+  storageStateSummary?: StorageStateSummary
+  lastRefreshedAt?: string
+  /** 上一次采集/刷新结束时浏览器停留的 URL（自动记录）。 */
+  postLoginUrlAuto?: string
+  /** 用户手动覆盖的"登录后 URL"（优先级高于 postLoginUrlAuto）。 */
+  postLoginUrlOverride?: string
+  /** 后端计算的生效值：postLoginUrlOverride ?? postLoginUrlAuto ?? url。 */
+  postLoginUrl?: string
   /**
    * 前置登录态（多选）：手动登录沙盒启动时，先把这些 profile 已保存的 storageState
-   * （cookies + localStorage）注入浏览器，再打开目标站。用于"站点登录依赖第三方登录"
-   * 的场景——如目标站用 Google/GitHub OAuth 登录，注入后点"用 Google 登录"直接带上会话。
-   * 按数组顺序注入，后面的覆盖前面的同名 cookie。
+   * （cookies + localStorage）注入浏览器，再打开目标站。
    */
   prerequisiteAuthProfileIds?: Identifier[]
   /**
    * 持久 profile 模式（默认开）：回放与登录沙盒共用磁盘上的固定 userDataDir，
-   * cookie/缓存/指纹/cf_clearance 跨运行保留——专治 Cloudflare 人机质询这类"风险分"拦截。
-   * 仅当需要同一登录态并发跑多个任务时才关掉（持久目录一次只能一个 Chrome 用）。
+   * cookie/缓存/指纹/cf_clearance 跨运行保留。
    */
   usePersistentProfile?: boolean
   createdAt: string
   updatedAt: string
-}
-
-export interface AuthProfileState {
-  authProfileId: Identifier
-  targetUrlId: Identifier
-  storageStateJson?: string
-  storageStateSummary?: StorageStateSummary
-  lastRefreshedAt?: string
-  updatedAt: string
-  /** 上一次刷新 sourceSuite 结束时浏览器停留的 URL（自动采集，下一次刷新会被覆盖）。 */
-  postLoginUrlAuto?: string
-  /** 用户手动覆盖的"登录后 URL"（优先级高于 postLoginUrlAuto，不会被刷新冲掉）。 */
-  postLoginUrlOverride?: string
-  /** 后端 decorator 计算出的最终生效值：postLoginUrlOverride ?? postLoginUrlAuto。 */
-  postLoginUrl?: string
 }
 
 export type AuthLoginSandboxStatus =
@@ -82,15 +76,12 @@ export type AuthLoginSandboxStatus =
 
 /**
  * 复杂登录沙盒会话：用户在服务端浏览器里"亲手登录"，登录成功后把 storageState
- * 写入 (authProfile, targetUrl) 的状态行。画面通过 WS-JPEG 实时流推送到前端，
- * 用户的点击/输入/滚动通过 interactions 接口转发到服务端 page。
- * 会话仅存于内存（进程级），不落 DB，关闭即销毁。
+ * 直接写入 AuthProfile。会话仅存于内存（进程级），不落 DB，关闭即销毁。
  */
 export interface AuthLoginSandboxSession {
   id: Identifier
   projectId: Identifier
   authProfileId: Identifier
-  targetUrlId: Identifier
   targetUrl: string
   status: AuthLoginSandboxStatus
   currentUrl?: string
@@ -98,7 +89,7 @@ export interface AuthLoginSandboxSession {
   liveViewport?: LiveViewportState
   /** 保存登录态后的 storageState 概要（cookie / origin 数量等）。 */
   savedSummary?: StorageStateSummary
-  /** 保存时浏览器停留的 URL，会写入 auth_profile_states.post_login_url_auto。 */
+  /** 保存时浏览器停留的 URL，会写入 auth_profiles.post_login_url_auto。 */
   postLoginUrl?: string
   /** 启动时注入的前置登录态统计（未配置前置或全部无 state 时缺省）。 */
   prerequisiteInjection?: {
@@ -109,48 +100,4 @@ export interface AuthLoginSandboxSession {
   error?: string
   startedAt: string
   finishedAt?: string
-}
-
-export type ValidationProgressStatus = "running" | "done" | "error" | "skipped"
-export type ValidationTaskStatus = "running" | "completed" | "error"
-export type ValidationTaskKind = "generate" | "check"
-
-/**
- * 失效校验脚本生成 / 登录状态重放过程中，单个可视化步骤。
- * 兼容旧版（label/status/detail），新版可携带截图、代码预览、元数据。
- */
-export type ValidationProgressStepKind =
-  | "init"
-  | "browser"
-  | "navigate"
-  | "snapshot"
-  | "llm"
-  | "verify"
-  | "save"
-  | "result"
-
-export interface ValidationProgressStep {
-  label: string
-  status: ValidationProgressStatus
-  kind?: ValidationProgressStepKind
-  detail?: string
-  screenshotUrl?: string
-  codePreview?: string
-  metaJson?: string
-  iteration?: number
-}
-
-export interface ValidationTask {
-  id: Identifier
-  profileId: Identifier
-  /** 区分"生成校验脚本"和"检查登录状态"两类任务 */
-  kind?: ValidationTaskKind
-  /** 任务作用的目标 URL（check / refresh 都按 URL 维度处理）。 */
-  targetUrlId?: Identifier
-  status: ValidationTaskStatus
-  steps: ValidationProgressStep[]
-  resultProfile?: AuthProfile
-  /** check 任务的最终结果 */
-  checkResult?: { valid: boolean; error?: string }
-  error?: string
 }

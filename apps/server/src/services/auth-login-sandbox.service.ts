@@ -3,7 +3,6 @@ import { type BrowserContext, type Frame, type Page } from "@playwright/test"
 import {
   type AuthLoginSandboxSession,
   type AuthProfile,
-  type AuthProfileState,
   type RecorderInteractionRequest,
   type SaveAuthLoginSandboxResponse,
   type StartAuthLoginSandboxRequest,
@@ -11,7 +10,7 @@ import {
 import { BrowsewrightDatabase } from "../db.js"
 import { launchStealthPersistentContext } from "../browser.js"
 import { appOrigin, createId, now, resolvePersistentProfileDir } from "./common.js"
-import { buildStorageStateSummary } from "./authProfile.utils.js"
+import { buildStorageStateSummary, decorateAuthProfile } from "./authProfile.utils.js"
 
 const WINDOW_SIZE = { width: 1440, height: 960 }
 
@@ -31,29 +30,27 @@ const mergePrerequisiteStorageStates = (profiles: AuthProfile[]) => {
   const injectedProfileNames: string[] = []
 
   for (const profile of profiles) {
+    if (!profile.storageStateJson) continue
     let contributed = false
-    for (const state of profile.states) {
-      if (!state.storageStateJson) continue
-      let parsed: { cookies?: StorageStateCookie[]; origins?: StorageStateOrigin[] }
-      try {
-        parsed = JSON.parse(state.storageStateJson)
-      } catch {
-        continue
-      }
-      for (const cookie of parsed.cookies ?? []) {
-        if (!cookie?.name) continue
-        cookieMap.set(`${cookie.name}\u0000${cookie.domain ?? ""}\u0000${cookie.path ?? "/"}`, cookie)
+    let parsed: { cookies?: StorageStateCookie[]; origins?: StorageStateOrigin[] }
+    try {
+      parsed = JSON.parse(profile.storageStateJson)
+    } catch {
+      continue
+    }
+    for (const cookie of parsed.cookies ?? []) {
+      if (!cookie?.name) continue
+      cookieMap.set(`${cookie.name}\u0000${cookie.domain ?? ""}\u0000${cookie.path ?? "/"}`, cookie)
+      contributed = true
+    }
+    for (const origin of parsed.origins ?? []) {
+      if (!origin?.origin || !Array.isArray(origin.localStorage)) continue
+      const items = originMap.get(origin.origin) ?? new Map<string, string>()
+      for (const item of origin.localStorage) {
+        items.set(item.name, item.value)
         contributed = true
       }
-      for (const origin of parsed.origins ?? []) {
-        if (!origin?.origin || !Array.isArray(origin.localStorage)) continue
-        const items = originMap.get(origin.origin) ?? new Map<string, string>()
-        for (const item of origin.localStorage) {
-          items.set(item.name, item.value)
-          contributed = true
-        }
-        originMap.set(origin.origin, items)
-      }
+      originMap.set(origin.origin, items)
     }
     if (contributed) {
       injectedProfileNames.push(profile.name)
@@ -197,20 +194,16 @@ export class AuthLoginSandboxService {
     if (!profile || profile.projectId !== request.projectId) {
       throw new Error("登录态配置不存在或不属于该项目")
     }
-    const resolved = this.db.resolveTargetUrl(request.projectId, request.targetUrlId)
-    if (!resolved) {
-      throw new Error("无法解析目标 URL：请先在项目设置中配置主域名或选择有效的 TargetUrl。")
-    }
-    if (!resolved.id) {
-      throw new Error("请选择一个具体的目标 URL：无法把登录态写入未知 URL。")
+    const targetUrl = request.url?.trim() || profile.url?.trim() || project.testBaseUrl?.trim() || ""
+    if (!targetUrl) {
+      throw new Error("无法解析目标 URL：请先在登录态配置或工作区设置中填写 URL。")
     }
 
     const session: AuthLoginSandboxSession = {
       id: createId("authsbx"),
       projectId: request.projectId,
       authProfileId: profile.id,
-      targetUrlId: resolved.id,
-      targetUrl: resolved.url,
+      targetUrl,
       status: "starting",
       startedAt: now(),
     }
@@ -270,7 +263,7 @@ export class AuthLoginSandboxService {
     // 注入失败不阻断沙盒：用户仍可全程手动登录。
     await this.injectPrerequisiteStates(session, profile, context)
 
-    await page.goto(resolved.url, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => undefined)
+    await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => undefined)
     const viewport = await this.measureViewport(page)
     session.liveViewport.width = viewport.width
     session.liveViewport.height = viewport.height
@@ -478,7 +471,7 @@ export class AuthLoginSandboxService {
     const json = JSON.stringify(state)
     const rawUrl = runtime.page.url()
     const postLoginUrl = rawUrl && rawUrl !== "about:blank" ? rawUrl : null
-    const stateRow = this.db.upsertAuthProfileState(session.authProfileId, session.targetUrlId, json, postLoginUrl)
+    const updated = this.db.upsertAuthProfileState(session.authProfileId, json, postLoginUrl, session.targetUrl)
 
     session.savedSummary = buildStorageStateSummary(json)
     session.postLoginUrl = postLoginUrl ?? undefined
@@ -486,12 +479,7 @@ export class AuthLoginSandboxService {
     session.finishedAt = now()
     await this.teardown(sessionId)
 
-    const decorated: AuthProfileState = {
-      ...stateRow,
-      storageStateSummary: buildStorageStateSummary(stateRow.storageStateJson),
-      postLoginUrl: stateRow.postLoginUrlOverride ?? stateRow.postLoginUrlAuto,
-    }
-    return { session, state: decorated }
+    return { session, profile: decorateAuthProfile(updated)! }
   }
 
   public async cancel(sessionId: string): Promise<boolean> {

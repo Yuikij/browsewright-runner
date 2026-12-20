@@ -12,6 +12,7 @@ export * from "./live-streamer.js"
 export * from "./browser-manager.js"
 export * from "./script-executor.js"
 export * from "./risk-control.js"
+export { launchReplayBrowser, launchPersistentReplayContext, shouldStealthReplay, waitForProfileDirFree } from "./browser.js"
 
 export const createExecutionTemplate = ({ runId, project, testCase, script, testBaseUrl }: CreateExecutionTemplateInput): ExecutionRun => {
   const steps = [
@@ -89,6 +90,7 @@ export const executePlaywrightRun = async ({
   onLiveViewportEvent,
   requestHumanInput,
   analyzeImage,
+  tesseractBin,
   generateText,
 }: ExecutePlaywrightRunInput) => {
   let session = null
@@ -109,6 +111,7 @@ export const executePlaywrightRun = async ({
       onUpdate,
       requestHumanInput,
       analyzeImage,
+      tesseractBin,
       generateText,
       stepIndex: 1,
       startedLog: "开始执行生成后的 Playwright 脚本。",

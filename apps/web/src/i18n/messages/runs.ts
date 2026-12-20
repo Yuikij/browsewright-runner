@@ -14,7 +14,9 @@ export const runs: I18nModule = {
     // RunsList.tsx
     "runs.pageDescription": "查看每个任务执行的当前进度、人工输入状态和子运行明细。任务可在「任务」页发起。",
     "runs.clearCompletedHistory": "清空已完成历史",
-    "runs.statTaskRuns": "执行任务数",
+    "runs.kindWorkflow": "编排",
+    "runs.kindScript": "脚本",
+    "runs.statTaskRuns": "执行总数",
     "runs.statSubRuns": "子运行数",
     "runs.statPassedSubRuns": "成功子运行",
     "runs.statFailedSubRuns": "失败子运行",
@@ -125,7 +127,9 @@ export const runs: I18nModule = {
     // RunsList.tsx
     "runs.pageDescription": "Track each task run's progress, manual-input status, and sub-run details. Tasks are started from the Tasks page.",
     "runs.clearCompletedHistory": "Clear completed history",
-    "runs.statTaskRuns": "Task Runs",
+    "runs.kindWorkflow": "Workflow",
+    "runs.kindScript": "Script",
+    "runs.statTaskRuns": "Top-level Runs",
     "runs.statSubRuns": "Sub-runs",
     "runs.statPassedSubRuns": "Passed Sub-runs",
     "runs.statFailedSubRuns": "Failed Sub-runs",

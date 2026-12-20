@@ -109,7 +109,7 @@ export function CaseEditForm(props: CaseDetailsProps) {
             <option value="">{t("cases.noAuthProfile")}</option>
             {authProfiles.map((profile) => (
               <option key={profile.id} value={profile.id}>
-                {profile.name} {profile.states?.some((s) => Boolean(s.storageStateJson)) ? t("cases.authProfileReady") : t("cases.authProfileNeedsLogin")}
+                {profile.name}{profile.url ? ` · ${profile.url}` : ""} {profile.storageStateJson ? t("cases.authProfileReady") : t("cases.authProfileNeedsLogin")}
               </option>
             ))}
           </select>
@@ -118,23 +118,33 @@ export function CaseEditForm(props: CaseDetailsProps) {
           </p>
         </Field>
 
-        <Field label={t("cases.targetUrlLabel")}>
-          <select
-            className={inputClassName}
-            onChange={(event) => setCaseForm((current) => ({ ...current, defaultTargetUrlId: event.target.value || undefined }))}
-            value={caseForm.defaultTargetUrlId ?? ""}
-          >
-            <option value="">{t("cases.followProjectDefault")}</option>
-            {controller.selectedProject?.targetUrls?.map((targetUrl) => (
-              <option key={targetUrl.id} value={targetUrl.id}>
-                {targetUrl.label} ({targetUrl.url})
-              </option>
-            ))}
-          </select>
-          <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-            {t("cases.targetUrlHint")}
-          </p>
-        </Field>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label="默认 URL（可选）">
+            <input
+              className={`${inputClassName} font-mono`}
+              onChange={(event) => setCaseForm((current) => ({ ...current, url: event.target.value || undefined }))}
+              placeholder="留空则使用所选登录态 / 工作区默认 URL"
+              value={caseForm.url ?? ""}
+            />
+            <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+              无需登录的脚本直接在此填地址即可；工作流步骤切换登录态时会自动联动该登录态的 URL。
+            </p>
+          </Field>
+          <label className="flex items-start gap-3 self-center rounded-lg border border-border/60 bg-muted/30 p-3 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 cursor-pointer"
+              checked={Boolean(caseForm.needsStealth)}
+              onChange={(event) => setCaseForm((current) => ({ ...current, needsStealth: event.target.checked }))}
+            />
+            <div className="space-y-0.5">
+              <div className="text-xs font-medium text-foreground">默认反检测有头浏览器</div>
+              <p className="text-[10px] text-muted-foreground leading-relaxed">
+                未绑定登录态或登录态未开启时，使用真实 Chrome 有头运行。
+              </p>
+            </div>
+          </label>
+        </div>
 
         <Field label={t("cases.purpose")}>
           <textarea className={textareaClassName} onChange={(event) => setCaseForm((current) => ({ ...current, purpose: event.target.value }))} value={caseForm.purpose ?? ""} />

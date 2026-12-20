@@ -11,6 +11,7 @@ import { TaskEditor } from "./tasks/TaskEditor"
 import { TaskRunHistory } from "./tasks/TaskRunHistory"
 import { TasksList } from "./tasks/TasksList"
 import { TaskTriggers } from "./tasks/TaskTriggers"
+import { TaskCollectionsView } from "./tasks/TaskCollectionsView"
 import { emptyTriggerForm, type TriggerFormState } from "./tasks/shared"
 
 type TasksSectionProps = {
@@ -41,7 +42,7 @@ export function TasksSection({ controller }: TasksSectionProps) {
     setActiveSection,
   } = controller
 
-  const targetUrls = selectedProject.targetUrls ?? []
+  const authProfiles = controller.authProfiles
   const projectCases = useMemo(() => allCases.filter((item) => item.projectId === selectedProject.id), [allCases, selectedProject.id])
 
   const [triggers, setTriggers] = useState<ScheduleTrigger[]>([])
@@ -49,6 +50,7 @@ export function TasksSection({ controller }: TasksSectionProps) {
   const [triggerForm, setTriggerForm] = useState<TriggerFormState>(emptyTriggerForm)
 
   const [activeTab, setActiveTab] = useState<"orchestration" | "triggers" | "history">("orchestration")
+  const [viewMode, setViewMode] = useState<"collections" | "tasks">("tasks")
 
   useEffect(() => {
     setActiveTab("orchestration")
@@ -147,13 +149,60 @@ export function TasksSection({ controller }: TasksSectionProps) {
         title={t("tasks.pageTitle", { name: selectedProject.name })}
         description={t("tasks.pageDescription")}
         actions={
-          <Button disabled={busy} onClick={startNewTaskDraft} className="rounded-xl shadow-sm">
-            <span className="material-symbols-outlined text-base">add</span>
-            {t("tasks.newTask")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-secondary/40 border border-border/60">
+              <button
+                type="button"
+                onClick={() => setViewMode("collections")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  viewMode === "collections"
+                    ? "bg-background text-foreground shadow-sm border border-border/40"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">table_chart</span>
+                {t("tasks.viewCollections")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("tasks")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  viewMode === "tasks"
+                    ? "bg-background text-foreground shadow-sm border border-border/40"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">list_alt</span>
+                {t("tasks.viewAllTasks")}
+              </button>
+            </div>
+            {viewMode === "tasks" ? (
+              <Button disabled={busy} onClick={startNewTaskDraft} className="rounded-xl shadow-sm">
+                <span className="material-symbols-outlined text-base">add</span>
+                {t("tasks.newTask")}
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
+      {viewMode === "collections" ? (
+        <TaskCollectionsView
+          projectId={selectedProject.id}
+          tasks={tasks}
+          busy={busy}
+          onRunTask={startTaskRun}
+          onOpenTask={(taskId) => {
+            setSelectedTaskId(taskId)
+            setViewMode("tasks")
+          }}
+          onOpenTaskRun={(taskRunId) => {
+            setActiveRun(null)
+            setActiveTaskRunId(taskRunId)
+            setActiveSection("runs")
+          }}
+        />
+      ) : (
       <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
         <TasksList selectedTaskId={selectedTaskId} tasks={tasks} onSelectTask={setSelectedTaskId} onRunTask={startTaskRun} busy={busy} />
 
@@ -224,7 +273,7 @@ export function TasksSection({ controller }: TasksSectionProps) {
               setMode={setMode}
               setTaskForm={setTaskForm}
               startTaskRun={startTaskRun}
-              targetUrls={targetUrls}
+              authProfiles={authProfiles}
               taskForm={taskForm}
               updateItem={updateItem}
             />
@@ -257,6 +306,7 @@ export function TasksSection({ controller }: TasksSectionProps) {
           )}
         </div>
       </div>
+      )}
     </div>
   )
 }

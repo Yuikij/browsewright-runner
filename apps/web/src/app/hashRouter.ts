@@ -1,4 +1,4 @@
-import { navItems, type WorkspaceSection } from "./constants.js"
+import type { WorkspaceSection } from "./constants.js"
 
 export type HashKey =
   | "projectId"
@@ -37,25 +37,24 @@ export interface HashState {
  * 以避免诸如 "在首页 (dashboard) 仍然挂着 projectId=..." 这种语义错位。
  */
 export const sectionUrlPolicy: Record<WorkspaceSection, ReadonlyArray<HashKey>> = {
-  dashboard: [],
-  llmConnections: [],
+  automations: ["projectId"],
+  settings: [],
   projects: [],
   cases: ["projectId", "caseId"],
   tasks: ["projectId", "taskId"],
-  targetUrls: ["projectId"],
   dataTables: ["projectId"],
   knowledge: ["projectId"],
   authProfiles: ["projectId"],
   workbench: ["projectId", "caseId", "agentSessionId", "runId"],
   runs: ["projectId", "runId", "taskRunId", "recorderSessionId"],
-  outbox: [],
+  outbox: ["projectId"],
 }
 
 export const sectionAllows = (section: WorkspaceSection, key: HashKey) =>
   sectionUrlPolicy[section].includes(key)
 
-const DEFAULT_SECTION: WorkspaceSection = "dashboard"
-const VALID_SECTIONS = new Set<WorkspaceSection>(navItems.map((item) => item.id))
+const DEFAULT_SECTION: WorkspaceSection = "automations"
+const VALID_SECTIONS = new Set<string>(Object.keys(sectionUrlPolicy))
 
 const emptyHash = (): ParsedHash => ({
   section: DEFAULT_SECTION,

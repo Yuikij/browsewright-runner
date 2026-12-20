@@ -24,8 +24,10 @@ const taskModeSchema = z.union([
 
 const taskItemSchema = z.object({
   caseId: z.string().min(1),
-  targetUrlId: z.string().optional(),
+  authProfileId: z.string().nullable().optional(),
+  url: z.string().optional(),
   onFailure: z.enum(["stop", "continue"]).optional(),
+  when: z.enum(["on_success", "always"]).optional(),
   continueSession: z.boolean().optional(),
   stealth: z.boolean().optional(),
 })

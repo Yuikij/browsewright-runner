@@ -1,4 +1,4 @@
-import type { ExecutionRun, PersistedTaskControlCommand, Task, TaskRun, TestCase } from "@browsewright/shared"
+import type { ExecutionRun, Task, TaskRun, TestCase } from "@browsewright/shared"
 
 import { EmptyState } from "../../components/empty-state"
 import { PageHeader } from "../../components/page-header"
@@ -9,10 +9,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { formatDateTime, formatDuration, translateStatus } from "../../utils"
 import { t } from "../../../i18n/index.js"
 
-type TaskRunWithCurrentRun = {
-  taskRun: TaskRun
-  currentRun: ExecutionRun | null
-}
+export type RunsTimelineItem =
+  | {
+      kind: "workflow"
+      id: string
+      status: TaskRun["status"]
+      startedAt: string
+      taskRun: TaskRun
+      currentRun: ExecutionRun | null
+    }
+  | {
+      kind: "script"
+      id: string
+      status: ExecutionRun["status"]
+      startedAt: string
+      run: ExecutionRun
+    }
 
 type RunsListProps = {
   activeTaskRunId: string | null
@@ -20,16 +32,15 @@ type RunsListProps = {
   executionFailCount: number
   executionPassCount: number
   executionRuns: ExecutionRun[]
-  filteredTaskRuns: TaskRunWithCurrentRun[]
+  filteredTimelineItems: RunsTimelineItem[]
   hasActiveExecution: boolean
   onClearRuns: () => void
+  onDeleteRun: (runId: string) => void
   onDeleteTemporaryRun: (runId: string) => void
   onOpenTask: (taskRunId: string, run?: ExecutionRun | null) => void
   onOpenTemporaryRun: (run: ExecutionRun) => void
+  standaloneCount: number
   temporaryRuns: ExecutionRun[]
-  projectControlCommands: PersistedTaskControlCommand[]
-  projectControlCommandsError: string | null
-  projectControlCommandsLoading: boolean
   runCaseMap: Map<string, TestCase>
   statusFilter: "all" | "running" | "passed" | "failed"
   taskMap: Map<string, Task>
@@ -43,16 +54,15 @@ export function RunsList({
   executionFailCount,
   executionPassCount,
   executionRuns,
-  filteredTaskRuns,
+  filteredTimelineItems,
   hasActiveExecution,
   onClearRuns,
+  onDeleteRun,
   onDeleteTemporaryRun,
   onOpenTask,
   onOpenTemporaryRun,
+  standaloneCount,
   temporaryRuns,
-  projectControlCommands,
-  projectControlCommandsError,
-  projectControlCommandsLoading,
   runCaseMap,
   statusFilter,
   taskMap,
@@ -67,7 +77,7 @@ export function RunsList({
         description={t("runs.pageDescription")}
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            {taskRuns.length > 0 ? (
+            {taskRuns.length > 0 || standaloneCount > 0 ? (
               <Button
                 disabled={busy || hasActiveExecution}
                 onClick={onClearRuns}
@@ -89,7 +99,7 @@ export function RunsList({
           </div>
           <CardContent className="space-y-1 py-5">
             <p className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">{t("runs.statTaskRuns")}</p>
-            <strong className="text-3xl font-bold text-foreground font-mono">{taskRuns.length}</strong>
+            <strong className="text-3xl font-bold text-foreground font-mono">{taskRuns.length + standaloneCount}</strong>
           </CardContent>
         </Card>
         <Card className="border-border/40 bg-card/60 backdrop-blur-md shadow-sm relative overflow-hidden group hover:shadow-md transition-all duration-300">
@@ -199,49 +209,6 @@ export function RunsList({
       <Card className="border-border bg-card/20 backdrop-blur-md shadow-sm overflow-hidden rounded-2xl">
         <CardHeader className="border-b border-border bg-secondary/15 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <CardTitle className="text-base font-bold text-foreground">{t("runs.recentControlCommands")}</CardTitle>
-            <CardDescription className="text-xs">{t("runs.recentControlCommandsDescription")}</CardDescription>
-          </div>
-          <Badge tone="default">{t("runs.recentCount", { count: projectControlCommands.length })}</Badge>
-        </CardHeader>
-        <CardContent className="p-6">
-          {projectControlCommandsLoading ? (
-            <div className="rounded-xl border border-border/60 bg-card/50 px-4 py-5 text-sm text-muted-foreground">{t("runs.loadingControlCommands")}</div>
-          ) : projectControlCommandsError ? (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-5 text-sm text-destructive">{projectControlCommandsError}</div>
-          ) : projectControlCommands.length === 0 ? (
-            <EmptyState description={t("runs.noProjectCommandsDescription")} title={t("runs.noProjectCommandsTitle")} />
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {projectControlCommands.map((command) => {
-                const statusTone = command.status === "applied" ? "success" : command.status === "rejected" ? "danger" : command.status === "orphaned" ? "warning" : "default"
-                return (
-                  <div key={command.id} className="rounded-xl border border-border/70 bg-card/70 px-4 py-3 shadow-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs text-foreground">#{command.id.slice(0, 8)}</span>
-                      <Badge tone={statusTone}>{command.status}</Badge>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Badge tone="default">{command.taskKind}</Badge>
-                      <Badge tone={statusTone}>{command.action}</Badge>
-                    </div>
-                    <div className="mt-3 text-[11px] text-muted-foreground font-mono space-y-1">
-                      <div>{t("runs.commandTarget", { id: command.taskId.slice(0, 8) })}</div>
-                      <div>{formatDateTime(command.requestedAt)}</div>
-                      <div>{command.resolvedAt ? t("runs.resolvedAt", { time: formatDateTime(command.resolvedAt) }) : t("runs.pendingResolution")}</div>
-                    </div>
-                    {command.note ? <p className="mt-3 text-xs text-muted-foreground leading-relaxed line-clamp-3">{command.note}</p> : null}
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className="border-border bg-card/20 backdrop-blur-md shadow-sm overflow-hidden rounded-2xl">
-        <CardHeader className="border-b border-border bg-secondary/15 px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
             <CardTitle className="text-base font-bold text-foreground">{t("runs.taskRunList")}</CardTitle>
             <CardDescription className="text-xs">{t("runs.taskRunListDescription")}</CardDescription>
           </div>
@@ -274,10 +241,78 @@ export function RunsList({
           </div>
         </CardHeader>
         <CardContent className="p-6 space-y-4">
-          {filteredTaskRuns.length === 0 ? (
+          {filteredTimelineItems.length === 0 ? (
             <EmptyState description={t("runs.noTaskRunsDescription")} title={t("runs.noTaskRunsTitle")} />
           ) : (
-            filteredTaskRuns.map(({ taskRun, currentRun }) => {
+            filteredTimelineItems.map((item) => {
+              if (item.kind === "script") {
+                const { run } = item
+                const caseObj = runCaseMap.get(run.testCaseId)
+                const isLive =
+                  run.status === "queued" ||
+                  run.status === "running" ||
+                  run.status === "awaiting_human" ||
+                  run.status === "paused" ||
+                  run.status === "cancelling"
+                return (
+                  <div
+                    key={run.id}
+                    className={`w-full rounded-2xl border p-5 flex flex-col gap-3 transition-all duration-300 ${
+                      isLive
+                        ? "border-primary/40 bg-primary/5 ring-1 ring-primary/20"
+                        : "border-border/60 bg-secondary/15 hover:bg-secondary/40 hover:-translate-y-0.5 hover:shadow-md"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTemporaryRun(run)}
+                        className="flex flex-wrap items-center gap-2 text-left cursor-pointer group"
+                      >
+                        <strong className="font-mono text-sm tracking-wide text-foreground group-hover:text-primary transition-colors">
+                          {caseObj?.caseCode ?? `#${run.id.slice(0, 8)}`}
+                        </strong>
+                        <Badge tone="default">{t("runs.kindScript")}</Badge>
+                        <Badge tone={run.status === "passed" ? "success" : run.status === "failed" ? "danger" : "warning"}>
+                          {translateStatus(run.status)}
+                        </Badge>
+                        {run.status === "awaiting_human" ? (
+                          <Badge tone="warning" className="animate-pulse">{t("runs.awaitingHumanInput")}</Badge>
+                        ) : null}
+                        {isLive ? <span className="flex size-2 rounded-full bg-primary animate-ping" /> : null}
+                      </button>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="text-right text-[11px] text-muted-foreground font-mono">
+                          <p>{formatDateTime(run.startedAt)}</p>
+                          <p className="mt-0.5 font-sans font-medium text-foreground/80">
+                            {run.finishedAt ? t("runs.elapsed", { duration: formatDuration(run.startedAt, run.finishedAt) }) : t("runs.inProgress")}
+                          </p>
+                        </div>
+                        <Button size="sm" variant="ghost" className="h-8 rounded-lg text-xs cursor-pointer" onClick={() => onOpenTemporaryRun(run)}>
+                          {t("runs.viewDetails")}
+                        </Button>
+                        {!isLive ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            className="h-8 rounded-lg text-xs cursor-pointer text-destructive hover:bg-destructive/10"
+                            onClick={() => onDeleteRun(run.id)}
+                            title={t("runs.deleteRunTooltip")}
+                          >
+                            <span className="material-symbols-outlined text-sm">delete</span>
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground opacity-90 line-clamp-1 italic font-mono bg-black/5 dark:bg-black/25 px-2 py-1 rounded border border-border/20">
+                      {run.logs.at(-1) ?? t("runs.awaitingFeedback")}
+                    </p>
+                  </div>
+                )
+              }
+
+              const { taskRun, currentRun } = item
               const currentCase = currentRun ? runCaseMap.get(currentRun.testCaseId) : null
               const task = taskMap.get(taskRun.taskId)
               const isAwaitingHuman = currentRun?.status === "awaiting_human"
@@ -303,6 +338,7 @@ export function RunsList({
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <strong className="font-mono text-sm tracking-wide text-foreground">#{taskRun.id.slice(0, 8)}</strong>
+                        <Badge tone="info">{t("runs.kindWorkflow")}</Badge>
                         <Badge tone={taskRun.status === "passed" ? "success" : taskRun.status === "failed" ? "danger" : "warning"}>
                           {translateStatus(taskRun.status)}
                         </Badge>

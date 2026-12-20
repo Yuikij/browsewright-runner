@@ -1,3 +1,4 @@
+import type { Grant } from "./db/delivery.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 
@@ -15,7 +16,9 @@ export interface AuthSession {
   llmScope: LlmScope
 }
 
-export const authEnabled = ["1", "true", "yes", "on"].includes((process.env.BROWSEWRIGHT_AUTH_ENABLED ?? "").toLowerCase())
+export const authEnabled = ["1", "true", "yes", "on"].includes(
+  (process.env.BROWSEWRIGHT_AUTH_ENABLED ?? "").toLowerCase(),
+)
 export const llmScope: LlmScope = process.env.BROWSEWRIGHT_LLM_SCOPE === "per_user" ? "per_user" : "shared"
 
 export const sharedLlmOwnerKey = "shared"
@@ -97,17 +100,76 @@ const isPublicApi = (url: string) =>
   url === "/api/ready" ||
   url === "/api/metrics"
 
+const agents = new WeakMap<FastifyRequest, Grant>()
+export const agentGrant = (req: FastifyRequest) => agents.get(req)
+export const actor = (req: FastifyRequest) => agents.get(req)?.id ?? getRequestUser(req)?.id ?? "local"
 export const registerAuthHook = (
   app: FastifyInstance,
   resolveUser: (token: string | undefined) => AuthUser | null,
+  resolveGrant: (token: string) => Grant | undefined,
 ) => {
   app.addHook("preHandler", async (request, reply) => {
+    const header = request.headers.authorization
+    if (header?.startsWith("Bearer ")) {
+      const grant = resolveGrant(header.slice(7))
+      if (!grant) return reply.code(401).send({ message: "Expired or revoked grant" })
+      const route = request.routeOptions.url
+      const project = (request.params as { projectId?: string }).projectId
+      if (grant.scope === "published") {
+        if (
+          (request.method === "GET" && route === "/api/mcp/tools") ||
+          (request.method === "POST" && route === "/api/test-cases/:testCaseId/invoke")
+        ) {
+          agents.set(request, grant)
+          return
+        }
+        return reply.code(403).send({ message: "Published calls only" })
+      }
+      if (grant.scope === "workspace") {
+        const globalAllowed =
+          (request.method === "GET" &&
+            ["/api/ready", "/api/sdk/script-dts", "/api/mcp/tools", "/api/settings/capabilities"].includes(route ?? "")) ||
+          (request.method === "PUT" && route === "/api/settings/capabilities") ||
+          (request.method === "POST" && route === "/api/settings/vision/test") ||
+          (request.method === "POST" && route === "/api/test-cases/:testCaseId/invoke")
+        const isAccessRoute =
+          route === "/api/projects/:projectId/access" || route === "/api/projects/:projectId/access/:id"
+        const projectAllowed =
+          Boolean(route?.startsWith("/api/projects/:projectId/")) && project === grant.projectId && !isAccessRoute
+        if (!globalAllowed && !projectAllowed) {
+          return reply.code(403).send({ message: "Outside workspace agent grant" })
+        }
+        agents.set(request, grant)
+        return
+      }
+      const read =
+        request.method === "GET" &&
+        ["/api/projects/:projectId/automations", "/api/projects/:projectId/diagnostics/:id"].includes(route ?? "")
+      const schedule =
+        request.method === "POST" && grant.scope === "operate" && route === "/api/projects/:projectId/plans/:id"
+      const propose =
+        request.method === "POST" &&
+        grant.scope === "propose" &&
+        route === "/api/projects/:projectId/cases/:caseId/proposals"
+      if (
+        !(request.method === "GET" && route === "/api/ready") &&
+        (project !== grant.projectId || !(read || schedule || propose))
+      ) {
+        return reply.code(403).send({ message: "Outside agent grant" })
+      }
+      agents.set(request, grant)
+      return
+    }
     const user = resolveUser(getSessionToken(request))
     ;(request as FastifyRequest & { authUser?: AuthUser | null }).authUser = user
 
     if (!authEnabled) return
     const url = request.raw.url ?? ""
-    if (!url.startsWith("/api/") || isPublicApi(url.split("?")[0] ?? url)) return
+    if (
+      request.routeOptions.url !== "/artifacts/*" &&
+      (!url.startsWith("/api/") || isPublicApi(url.split("?")[0] ?? url))
+    )
+      return
     if (user) return
 
     return reply.code(401).send({ message: "Authentication required" })

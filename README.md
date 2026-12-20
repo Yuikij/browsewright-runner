@@ -26,7 +26,8 @@ tasks (powered by [Playwright](https://playwright.dev)) on your own machine or
 server, keeps login state and data local, and exposes a web UI and API to manage
 everything.
 
-- **AI script generation** — describe a test case, and an LLM agent explores the
+- **Agent access** — Call published tools, inspect failures and manage schedules via MCP.
+- **Optional AI script generation** — describe a test case, and an LLM agent explores the
   real page step by step, then produces a replayable automation script. Works
   with any OpenAI-compatible API.
 - **Local web UI** — projects, test cases, tasks, live runs, and artifacts, all
@@ -45,6 +46,35 @@ everything.
   Browsewright Cloud endpoint with a device token.
 - **Self-host friendly** — optional authentication, multiple users, and at-rest
   encryption for stored secrets.
+
+## Try the development build with an agent
+
+In an empty workspace, choose **Run example**. A browser checks three local orders, publishes `demo_orders`, and produces two separate files in Results, a CSV and an HTML report. The schedule starts paused. With authentication enabled, sign in to view artifacts.
+
+Open **Connect agent** to copy a stdio configuration. The Runner does not need an LLM key for this workflow. For a source build, keep the server running and choose one command below from the repository root. Use absolute script paths in your MCP client and replace the ID placeholders.
+
+```bash
+node apps/server/dist/mcp/index.js
+node apps/server/dist/mcp/index.js --inspect PROJECT_ID
+node apps/server/dist/mcp/index.js --operate PROJECT_ID
+node apps/server/dist/mcp/cli.js PROJECT_ID list
+node apps/server/dist/mcp/cli.js PROJECT_ID diagnose '{"runId":"RUN_ID"}'
+```
+
+- No arguments exposes published business tools across all projects. Calls can trigger real actions.
+- `--inspect` offers `bw_status`, `bw_list`, and `bw_diagnose` for one project. Ask your agent which automations need attention and which step failed.
+- `--operate` adds `bw_schedule`. Take the ID and timestamp from `bw_list` and preview with `{"id":"…","expectedUpdatedAt":"…","action":"preview","dailyAt":"09:00"}`. Check the Runner time zone before using `reschedule` to replace the recurring schedule with a daily time. Omit `dailyAt` for `pause` or `resume`. Review the latest schedule after a conflict.
+- With this build’s packaged Bash launcher, use `browsewright-runner mcp` or `browsewright-runner ops` in place of Node and the script path. Management requires a local Runner. Override the default `http://127.0.0.1:8787` via `BROWSEWRIGHT_BASE_URL`. For authenticated servers set `BROWSEWRIGHT_TOKEN` separately to a valid session value. Use trusted clients only. Modes limit the tools offered by the client. A process holding the session can access the existing HTTP API.
+
+**Optional OCR** — Install Tesseract and the language pack, set `BROWSEWRIGHT_TESSERACT_BIN` to its absolute executable path, and restart the Runner. Use `const { value } = await ai.readText({selector:"#total",format:"integer",language:"eng"})` for a selected region. The limit is eight calls per script invocation, two million pixels per region, and five seconds per recognition process. Without a provider the call fails with `OCR_DISABLED`. No cloud fallback is made. Prefer DOM text and cross-check amounts independently.
+
+### Releases and scoped access
+
+Run the latest script individually and check the result in Releases before publishing. Tasks, login refreshes and API calls use the pinned version. Restoring an earlier version preserves history. Unpublished cases keep following the latest script.
+
+Use Connect agent to issue a revocable 30-day credential. Set `BROWSEWRIGHT_AGENT_TOKEN` in your client. Prefer scoped credentials. Additional modes include `--propose PROJECT_ID` for inert script suggestions and `--published PROJECT_ID` for API-enabled pinned tools. The server checks project and permission for these credentials. With login disabled, other local programs still have direct HTTP access.
+
+Missed schedules require review and do not replay automatically. HTTP calls can supply `Idempotency-Key` to retrieve the original successful result for an identical request and caller. Check the original operation before retrying a 409.
 
 ## Quick start
 

@@ -1,50 +1,7 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite"
-
-import type { CopilotSecretState } from "../../copilot.js"
-import type {
-  AgentSession,
-  AgentStep,
-  ExecutionRun,
-  GitAuthProfile,
-  LlmSessionConfig,
-  Module,
-  Project,
-  ProjectWorkspace,
-  RecorderSession,
-  ScriptArtifact,
-  TestCase,
-  UpsertGitAuthProfileRequest,
-  UpsertModuleRequest,
-  UpsertProjectRequest,
-  UpsertProjectWorkspaceRequest,
-  UpsertTestCaseRequest,
-} from "@browsewright/shared"
-import {
-  mapAgentSession,
-  mapAgentStep,
-  mapGitAuthProfile,
-  mapPersistedLlmState,
-  mapLlmState,
-  mapModule,
-  mapProject,
-  mapProjectWorkspace,
-  mapRecorderSession,
-  mapRun,
-  mapScript,
-  mapTestCase,
-  type AgentSessionRow,
-  type AgentStepRow,
-  type GitAuthProfileRow,
-  type LlmSessionRow,
-  type ModuleRow,
-  type ProjectRow,
-  type ProjectWorkspaceRow,
-  type RecorderSessionRow,
-  type RunRow,
-  type ScriptRow,
-  type TestCaseRow,
-} from "../mappers.js"
-import { now, toPublicLlmState, type PersistedLlmState } from "../shared.js"
+import type { Module, UpsertModuleRequest } from "@browsewright/shared"
+import { mapModule, type ModuleRow } from "../mappers.js"
+import { now } from "../shared.js"
 
 const typedRows = <TRow>(rows: Record<string, SQLOutputValue>[]): TRow[] => rows as unknown as TRow[]
 const typedRow = <TRow>(row: Record<string, SQLOutputValue> | undefined): TRow | undefined => row as TRow | undefined

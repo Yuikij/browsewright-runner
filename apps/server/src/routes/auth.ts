@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { dataDir } from "../services/common.js"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { authEnabled, clearSessionCookie, getRequestUser, llmScope, setSessionCookie } from "../auth.js"
@@ -9,6 +12,7 @@ export async function authRoutes(app: FastifyInstance) {
       authEnabled,
       llmScope,
       user: getRequestUser(request),
+      legacyDatabasePresent: (!authEnabled || !!getRequestUser(request)) && existsSync(join(dataDir, "autovis.db")),
     },
   }))
 
@@ -30,6 +34,7 @@ export async function authRoutes(app: FastifyInstance) {
         authEnabled,
         llmScope,
         user: result.user,
+        legacyDatabasePresent: existsSync(join(dataDir, "autovis.db")),
       },
     }
   })

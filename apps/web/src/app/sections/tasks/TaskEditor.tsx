@@ -1,6 +1,6 @@
-import type { Dispatch, SetStateAction } from "react"
+import { useState, type Dispatch, type SetStateAction } from "react"
 
-import type { TargetUrl, TaskItem, TaskModeConfig, TestCase, UpsertTaskRequest } from "@browsewright/shared"
+import type { AuthProfile, TaskItem, TaskModeConfig, TestCase, UpsertTaskRequest } from "@browsewright/shared"
 
 import { Button } from "../../components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
@@ -9,6 +9,7 @@ import { t } from "../../../i18n/index.js"
 
 type TaskEditorProps = {
   addItem: () => void
+  authProfiles: AuthProfile[]
   busy: boolean
   deleteTask: (taskId: string) => void
   mode: TaskModeConfig
@@ -21,13 +22,13 @@ type TaskEditorProps = {
   setMode: (next: TaskModeConfig) => void
   setTaskForm: Dispatch<SetStateAction<Omit<UpsertTaskRequest, "projectId">>>
   startTaskRun: (taskId: string) => void
-  targetUrls: TargetUrl[]
   taskForm: Omit<UpsertTaskRequest, "projectId">
   updateItem: (index: number, patch: Partial<TaskItem>) => void
 }
 
 export function TaskEditor({
   addItem,
+  authProfiles,
   busy,
   deleteTask,
   mode,
@@ -40,10 +41,24 @@ export function TaskEditor({
   setMode,
   setTaskForm,
   startTaskRun,
-  targetUrls,
   taskForm,
   updateItem,
 }: TaskEditorProps) {
+  const [bulkFrom, setBulkFrom] = useState<string>("__all__")
+  const [bulkTo, setBulkTo] = useState<string>("__inherit__")
+
+  const applyBulkAuth = () => {
+    const nextAuth: string | null | undefined =
+      bulkTo === "__inherit__" ? undefined : bulkTo === "__none__" ? null : bulkTo
+    setTaskForm((current) => ({
+      ...current,
+      items: current.items.map((item) => {
+        if (bulkFrom === "__all__") return { ...item, authProfileId: nextAuth }
+        const curKey = item.authProfileId === undefined ? "__inherit__" : item.authProfileId === null ? "__none__" : item.authProfileId
+        return curKey === bulkFrom ? { ...item, authProfileId: nextAuth } : item
+      }),
+    }))
+  }
   return (
     <Card>
       <CardHeader>
@@ -61,15 +76,48 @@ export function TaskEditor({
         </div>
 
         <div className="space-y-4 pt-2 border-t border-border/40">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-sm font-medium text-foreground block">{t("tasks.orchestrationTitle")}</span>
-              <span className="text-xs text-muted-foreground">{t("tasks.orchestrationHint")}</span>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <span className="text-sm font-medium text-foreground block">{t("tasks.orchestrationTitle")}</span>
+                <span className="text-xs text-muted-foreground">{t("tasks.orchestrationHint")}</span>
+              </div>
+              <span className="text-xs font-semibold bg-secondary px-2.5 py-1 rounded-full text-muted-foreground border border-border">
+                {t("tasks.stepsTotal", { count: taskForm.items.length })}
+              </span>
             </div>
-            <span className="text-xs font-semibold bg-secondary px-2.5 py-1 rounded-full text-muted-foreground border border-border">
-              {t("tasks.stepsTotal", { count: taskForm.items.length })}
-            </span>
-          </div>
+
+          {taskForm.items.length >= 2 && authProfiles.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-secondary/15 px-3 py-2 text-xs">
+              <span className="font-medium text-muted-foreground shrink-0">批量切换登录态：</span>
+              <select
+                className={`${inputClassName} !h-8 !w-auto min-w-[140px] text-xs`}
+                value={bulkFrom}
+                onChange={(e) => setBulkFrom(e.target.value)}
+              >
+                <option value="__all__">全部步骤</option>
+                <option value="__inherit__">当前为「继承脚本默认」</option>
+                <option value="__none__">当前为「不使用登录态」</option>
+                {authProfiles.map((p) => (
+                  <option key={p.id} value={p.id}>当前为「{p.name}」</option>
+                ))}
+              </select>
+              <span className="text-muted-foreground">→</span>
+              <select
+                className={`${inputClassName} !h-8 !w-auto min-w-[160px] text-xs`}
+                value={bulkTo}
+                onChange={(e) => setBulkTo(e.target.value)}
+              >
+                <option value="__inherit__">继承脚本默认</option>
+                <option value="__none__">不使用登录态</option>
+                {authProfiles.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}{p.url ? ` · ${p.url}` : ""}</option>
+                ))}
+              </select>
+              <Button type="button" size="sm" variant="secondary" className="h-8 text-xs" onClick={applyBulkAuth}>
+                批量应用
+              </Button>
+            </div>
+          ) : null}
 
           {taskForm.items.length === 0 ? (
             <div className="relative overflow-hidden rounded-xl border border-dashed border-border/80 bg-secondary/10 px-6 py-10 text-center flex flex-col items-center justify-center gap-3">
@@ -124,15 +172,35 @@ export function TaskEditor({
                     </div>
 
                     <div className="flex flex-col gap-1.5">
-                      <span className="text-[11px] font-semibold text-muted-foreground">{t("tasks.targetUrlLabel")}</span>
-                      <select className={`${inputClassName} !h-9 text-xs bg-secondary/15 border-border/70`} value={item.targetUrlId ?? ""} onChange={(event) => updateItem(index, { targetUrlId: event.target.value || undefined })}>
-                        <option value="">{t("tasks.targetUrlDefaultOption")}</option>
-                        {targetUrls.map((url) => (
-                          <option key={url.id} value={url.id}>
-                            {url.label} · {url.url}
+                      <span className="text-[11px] font-semibold text-muted-foreground">登录态覆盖（联动 URL）</span>
+                      <select
+                        className={`${inputClassName} !h-9 text-xs bg-secondary/15 border-border/70`}
+                        value={item.authProfileId === undefined ? "__inherit__" : item.authProfileId === null ? "__none__" : item.authProfileId}
+                        onChange={(event) => {
+                          const v = event.target.value
+                          updateItem(index, {
+                            authProfileId: v === "__inherit__" ? undefined : v === "__none__" ? null : v,
+                          })
+                        }}
+                      >
+                        <option value="__inherit__">继承脚本默认</option>
+                        <option value="__none__">不使用登录态</option>
+                        {authProfiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}{p.url ? ` · ${p.url}` : ""}
                           </option>
                         ))}
                       </select>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 sm:col-span-2">
+                      <span className="text-[11px] font-semibold text-muted-foreground">URL 覆盖（可选，最高优先级）</span>
+                      <input
+                        className={`${inputClassName} !h-9 text-xs font-mono bg-secondary/15 border-border/70`}
+                        placeholder="留空则自动使用所选登录态 / 脚本的 URL"
+                        value={item.url ?? ""}
+                        onChange={(event) => updateItem(index, { url: event.target.value.trim() || undefined })}
+                      />
                     </div>
 
                     <div className="flex flex-col gap-1.5">
@@ -167,7 +235,22 @@ export function TaskEditor({
                       </span>
                     </div>
 
-                    <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-semibold text-muted-foreground">执行条件</span>
+                      <select
+                        className={`${inputClassName} !h-9 text-xs bg-secondary/15 border-border/70`}
+                        value={item.when ?? "on_success"}
+                        onChange={(event) => updateItem(index, { when: event.target.value === "always" ? "always" : undefined })}
+                      >
+                        <option value="on_success">前置成功时执行（默认）</option>
+                        <option value="always">始终执行（清理 / Teardown）</option>
+                      </select>
+                      <span className="text-[10px] text-muted-foreground">
+                        标为“始终执行”的步骤，即使前面步骤失败中止主链也会执行。
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
                       <span className="text-[11px] font-semibold text-muted-foreground">{t("tasks.sessionLabel")}</span>
                       <select
                         className={`${inputClassName} !h-9 text-xs bg-secondary/15 border-border/70`}

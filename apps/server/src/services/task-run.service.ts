@@ -8,7 +8,6 @@ import type {
   TaskModeConfig,
   TaskRun,
   StartTaskRunRequest,
-  AgentSession,
   RuntimeOutput,
 } from "@browsewright/shared"
 
@@ -38,16 +37,8 @@ function describeTaskMode(mode: TaskModeConfig): string {
 export class TaskRunService {
   private readonly taskRunSubscribers = new Map<string, Set<(taskRun: TaskRun) => void>>()
 
-  /** 注入后由 AgentService 填充，用于任务中无脚本用例的 AI 直接执行路径。 */
-  public runDirectAgentForTask: ((opts: { projectId: string; testCaseId: string; targetUrlId?: string; taskRunId: string; stealth?: boolean }) => Promise<AgentSession>) | null = null
-  /** 注入后由 Store 填充，用于把子 run 的取消也记入 command log。 */
+  /** 注入后由 Store 填充，用于统一子 run 的取消入口。 */
   public cancelRunCallback: ((runId: string) => boolean) | null = null
-  /** 注入后由 AgentService 填充，用于取消正在运行的 agent。 */
-  public cancelAgentCallback: ((sessionId: string) => boolean) | null = null
-  /** 注入后由 AgentService 填充，用于查询 agent session 状态。 */
-  public getAgentSessionCallback: ((sessionId: string) => AgentSession | undefined) | null = null
-  /** 注入后由 AgentService 填充，用于恢复 direct-agent 子任务。 */
-  public recoverAgentCallback: ((sessionId: string) => Promise<AgentSession | undefined>) | null = null
 
   constructor(
     private readonly db: BrowsewrightDatabase,
@@ -80,13 +71,12 @@ export class TaskRunService {
     }
   }
 
-  public createTaskRun(projectId: string, taskId: string, testBaseUrl: string, totalCount: number, targetUrlId?: string): TaskRun {
+  public createTaskRun(projectId: string, taskId: string, testBaseUrl: string, totalCount: number): TaskRun {
     return {
       id: createId("task_run"),
       projectId,
       taskId,
       status: "queued",
-      targetUrlId,
       testBaseUrl,
       totalCount,
       queuedCount: totalCount,
@@ -100,64 +90,11 @@ export class TaskRunService {
     }
   }
 
-  private markTaskRunInterrupted(taskRunId: string, reason: string) {
-    const taskRun = this.db.getTaskRun(taskRunId)
-    if (!taskRun) return
-    if (taskRun.status === "passed" || taskRun.status === "failed" || taskRun.status === "cancelled" || taskRun.status === "interrupted") {
-      return
-    }
-    taskRun.status = "interrupted"
-    taskRun.finishedAt = taskRun.finishedAt || now()
-    taskRun.logs.push(`[${new Date().toLocaleTimeString()}] ${reason}`)
-    taskRun.currentRunId = undefined
-    taskRun.currentAgentId = undefined
-    taskRun.runningCount = 0
-    this.persistAndNotifyTaskRun(taskRun)
-  }
-
-  private createManagedTaskRunController(
-    taskRun: TaskRun,
-    opts: {
-      projectId: string
-      taskId: string
-      scheduleTriggerId?: string
-      attemptNo?: number
-      parentTaskRunId?: string
-      effectiveTaskMode: TaskModeConfig
-      scriptTimeoutMs?: number
-      /** deadline 目标时刻（ISO），来自调度器按触发器时间注入；缺省表示无目标、不卡点。 */
-      deadlineAt?: string
-    },
-  ) {
+  private createManagedTaskRunController(taskRun: TaskRun, projectId: string) {
     return this.tasks.create({
       kind: "task-run",
       id: taskRun.id,
-      projectId: opts.projectId,
-      recoveryPolicy: "resume",
-      request: {
-        projectId: opts.projectId,
-        taskId: opts.taskId,
-        scheduleTriggerId: opts.scheduleTriggerId,
-        attemptNo: opts.attemptNo,
-        parentTaskRunId: opts.parentTaskRunId,
-        taskMode: opts.effectiveTaskMode,
-        scriptTimeoutMs: opts.scriptTimeoutMs,
-        deadlineAt: opts.deadlineAt,
-      },
-      buildCheckpoint: () => ({
-        status: taskRun.status,
-        totalCount: taskRun.totalCount,
-        queuedCount: taskRun.queuedCount,
-        runningCount: taskRun.runningCount,
-        passedCount: taskRun.passedCount,
-        failedCount: taskRun.failedCount,
-        skippedCount: taskRun.skippedCount,
-        currentRunId: taskRun.currentRunId ?? null,
-        currentAgentId: taskRun.currentAgentId ?? null,
-        lastAgentId: taskRun.lastAgentId ?? null,
-        runIds: taskRun.runIds,
-        attemptNo: taskRun.attemptNo ?? null,
-      }),
+      projectId,
       applyAction: (action) => {
         switch (action) {
           case "pause":
@@ -169,9 +106,6 @@ export class TaskRunService {
           default:
             return false
         }
-      },
-      onLeaseLost: (reason) => {
-        this.markTaskRunInterrupted(taskRun.id, reason)
       },
     })
   }
@@ -192,43 +126,14 @@ export class TaskRunService {
     taskRun.logs.push(`${testCaseCode} 执行失败。`)
   }
 
-  private applyAgentResult(taskRun: TaskRun, testCaseCode: string, status: string) {
-    taskRun.runningCount = 0
-    taskRun.currentRunId = undefined
-    taskRun.currentAgentId = undefined
-    if (status === "completed") {
-      taskRun.passedCount += 1
-      taskRun.logs.push(`${testCaseCode} AI 直接执行成功。`)
-      return
-    }
-    if (status === "cancelled") {
-      taskRun.logs.push(`${testCaseCode} 已取消。`)
-      return
-    }
-    taskRun.failedCount += 1
-    taskRun.logs.push(`${testCaseCode} AI 直接执行失败。`)
-  }
-
   private shouldContinueAfterFailure(item: Task["items"][number]): boolean {
     return item.onFailure === "continue"
-  }
-
-  /** 快速失败：某个用例失败后终止任务，剩余未执行的用例全部计入 skipped。 */
-  private failFastSkipRemaining(taskRun: TaskRun, remainingCount: number, failedCaseCode: string) {
-    if (remainingCount > 0) {
-      taskRun.skippedCount += remainingCount
-      taskRun.queuedCount = 0
-      taskRun.logs.push(`快速失败：${failedCaseCode} 执行失败，跳过剩余 ${remainingCount} 个用例并终止任务。`)
-    } else {
-      taskRun.logs.push(`快速失败：${failedCaseCode} 执行失败，终止任务。`)
-    }
-    this.persistAndNotifyTaskRun(taskRun)
   }
 
   private async executeTaskRunLoop(
     task: Task,
     taskRun: TaskRun,
-    resolvedItems: Array<{ item: Task["items"][number]; testCase: ReturnType<BrowsewrightDatabase["getTestCase"]> }>,
+    resolvedItems: Array<{ item: Task["items"][number]; testCase: ReturnType<BrowsewrightDatabase["getTestCase"]>; release?: import("../db/delivery.js").Release }>,
     taskController: ReturnType<TaskRunService["createManagedTaskRunController"]>,
     opts: {
       projectId: string
@@ -238,7 +143,6 @@ export class TaskRunService {
       parentTaskRunId?: string
       effectiveTaskMode: TaskModeConfig
       scriptTimeoutMs?: number
-      /** deadline 目标时刻（ISO），来自调度器按触发器时间注入；缺省表示无目标、不卡点。 */
       deadlineAt?: string
     },
     startIndex = 0,
@@ -248,14 +152,25 @@ export class TaskRunService {
         taskRun.status = "running"
         this.persistAndNotifyTaskRun(taskRun)
       }
-      // 任务编排即显式执行链：用例自带前置一律跳过（前置仅服务于脚本生成与用例独立运行）。
-      // chainState 在「续用会话」的相邻用例间传递登录态、停留页面与 outputs；快速失败时终止整条链。
+      // 任务编排即显式执行链：用例自带前置一律跳过。
+      // mainStopped=true 后跳过普通步骤（when !== "always"），但继续执行始终执行/清理步骤（when === "always"）。
       let chainState: TaskChainState | null = null
+      let mainStopped = false
+      let hasFailed = false
       try {
         for (let index = startIndex; index < resolvedItems.length; index += 1) {
-          const { item, testCase } = resolvedItems[index]
+          const { item, testCase, release } = resolvedItems[index]
           if (taskController.signal.aborted) break
           await taskController.waitIfPaused()
+
+          const isAlways = item.when === "always"
+          if (mainStopped && !isAlways) {
+            taskRun.skippedCount += 1
+            taskRun.queuedCount = Math.max(0, taskRun.queuedCount - 1)
+            taskRun.logs.push(`跳过第 ${index + 1} 项（${testCase?.caseCode ?? item.caseId}）：前置步骤已失败中止。`)
+            this.persistAndNotifyTaskRun(taskRun)
+            continue
+          }
 
           if (!testCase) {
             taskRun.skippedCount += 1
@@ -267,77 +182,38 @@ export class TaskRunService {
           }
 
           if (!testCase.latestScriptId) {
-            if (this.runDirectAgentForTask) {
-              taskRun.queuedCount = Math.max(0, taskRun.queuedCount - 1)
-              taskRun.runningCount = 1
-              taskRun.logs.push(`开始 AI 直接执行 ${testCase.caseCode}（无脚本）。`)
+            taskRun.queuedCount = Math.max(0, taskRun.queuedCount - 1)
+            taskRun.failedCount += 1
+            hasFailed = true
+            taskRun.logs.push(`${testCase.caseCode} 执行失败：用例缺少可执行脚本。`)
+            this.persistAndNotifyTaskRun(taskRun)
+            chainState = null
+            if (!isAlways && !this.shouldContinueAfterFailure(item)) {
+              mainStopped = true
+              taskRun.logs.push(`快速失败：${testCase.caseCode} 缺少可执行脚本，将跳过后续普通步骤（仍会执行始终执行/清理步骤）。`)
               this.persistAndNotifyTaskRun(taskRun)
-              let agentFailed = false
-              try {
-                const agentSession = await this.runDirectAgentForTask({
-                  projectId: opts.projectId,
-                  testCaseId: testCase.id,
-                  targetUrlId: item.targetUrlId,
-                  taskRunId: taskRun.id,
-                  stealth: item.stealth,
-                })
-                taskRun.currentAgentId = agentSession.id
-                taskRun.lastAgentId = agentSession.id
-                taskRun.currentRunId = agentSession.latestRunId ?? agentSession.warmupRunId
-                this.persistAndNotifyTaskRun(taskRun)
-                const finishedAgent = await this.waitForAgentCompletion(agentSession.id)
-                this.applyAgentResult(taskRun, testCase.caseCode, finishedAgent.status)
-                agentFailed = finishedAgent.status !== "completed"
-              } catch (agentErr) {
-                taskRun.runningCount = 0
-                taskRun.currentRunId = undefined
-                taskRun.currentAgentId = undefined
-                taskRun.failedCount += 1
-                taskRun.logs.push(`${testCase.caseCode} AI 直接执行异常: ${(agentErr as Error).message}`)
-                agentFailed = true
-              }
-              this.persistAndNotifyTaskRun(taskRun)
-              // AI 直接执行在独立沙盒中进行，无法向后续用例传递会话。
-              chainState = null
-              if (agentFailed && !taskController.signal.aborted) {
-                if (this.shouldContinueAfterFailure(item)) {
-                  taskRun.logs.push(`${testCase.caseCode} 配置为失败后继续，继续执行后续步骤。`)
-                  this.persistAndNotifyTaskRun(taskRun)
-                } else {
-                  this.failFastSkipRemaining(taskRun, resolvedItems.length - index - 1, testCase.caseCode)
-                  break
-                }
-              }
-            } else {
-              taskRun.skippedCount += 1
-              taskRun.queuedCount = Math.max(0, taskRun.queuedCount - 1)
-              taskRun.logs.push(`跳过 ${testCase.caseCode}：缺少最新脚本。`)
-              this.persistAndNotifyTaskRun(taskRun)
-              chainState = null
             }
             continue
           }
 
-          const wantsContinue = index > 0 && item.continueSession === true
-          if (wantsContinue && !chainState) {
-            taskRun.logs.push(`${testCase.caseCode} 配置了续用上一个用例的会话，但上游会话状态不可用（上一项非脚本执行或任务恢复后状态丢失），将以全新会话执行。`)
+          const wantsContinue = index > 0 && item.continueSession === true && !mainStopped
+          if (item.continueSession === true && index > 0 && !chainState && !mainStopped) {
+            taskRun.logs.push(`${testCase.caseCode} 配置了续用上一个用例的会话，但上游会话状态不可用，将以全新会话执行。`)
           }
           const activeChain = wantsContinue ? chainState : null
-          // 仅当下一项配置了续用会话时才在本次 run 结束前捕获会话状态，避免无谓的 storage state 序列化。
-          const nextWantsContinue = resolvedItems[index + 1]?.item.continueSession === true
+          const nextWantsContinue = !mainStopped && resolvedItems[index + 1]?.item.continueSession === true
 
           const run = await this.runService.startRun({
             projectId: opts.projectId,
             testCaseId: testCase.id,
             scriptId: testCase.latestScriptId,
-            targetUrlId: item.targetUrlId,
+            authProfileId: item.authProfileId,
+            url: item.url,
             taskRunId: taskRun.id,
             batchOrder: index + 1,
             scriptTimeoutMs: opts.scriptTimeoutMs,
             skipPreconditions: true,
             stealthOverride: item.stealth,
-            // deadline：把目标时刻透传到子 run，由 runner 在脚本正文前自动卡点。
-            // 首个用例会真正等待到目标时刻；后续用例时目标已过，waitUntil 为无操作。
             deadlineWaitUntil: opts.effectiveTaskMode.kind === "deadline" ? opts.deadlineAt : undefined,
             chain: {
               initialStorageStateJson: activeChain?.storageStateJson,
@@ -345,12 +221,14 @@ export class TaskRunService {
               initialRuntimeOutputs: activeChain?.runtimeOutputs,
               captureChainState: nextWantsContinue,
             },
-          })
+          }, release)
           taskRun.runIds.push(run.id)
           taskRun.currentRunId = run.id
           taskRun.queuedCount = Math.max(0, taskRun.totalCount - taskRun.runIds.length - taskRun.skippedCount)
           taskRun.runningCount = 1
-          taskRun.logs.push(`开始执行 ${testCase.caseCode}${activeChain ? "（续用上一个用例的会话）" : ""}。`)
+          taskRun.logs.push(
+            `开始执行 ${testCase.caseCode}${isAlways && mainStopped ? "（始终执行/清理）" : activeChain ? "（续用上一个用例的会话）" : ""}。`,
+          )
           this.persistAndNotifyTaskRun(taskRun)
 
           const finishedRun = await this.runService.getRunStateService().waitForRunCompletion(run.id)
@@ -359,21 +237,25 @@ export class TaskRunService {
 
           if (finishedRun.status === "passed") {
             const captured = this.runService.consumeChainState(run.id)
-            chainState = {
-              storageStateJson: captured?.storageStateJson,
-              landingUrl: captured?.landingUrl,
-              runtimeOutputs: finishedRun.runtimeOutputs ?? [],
-            }
+            chainState = mainStopped
+              ? null
+              : {
+                  storageStateJson: captured?.storageStateJson,
+                  landingUrl: captured?.landingUrl,
+                  runtimeOutputs: finishedRun.runtimeOutputs ?? [],
+                }
           } else {
             chainState = null
             this.runService.consumeChainState(run.id)
             if (!taskController.signal.aborted && finishedRun.status === "failed") {
-              if (this.shouldContinueAfterFailure(item)) {
-                taskRun.logs.push(`${testCase.caseCode} 配置为失败后继续，继续执行后续步骤。`)
+              hasFailed = true
+              if (this.shouldContinueAfterFailure(item) || isAlways) {
+                taskRun.logs.push(`${testCase.caseCode} ${isAlways ? "（清理步骤）失败" : "配置为失败后继续"}，继续执行后续步骤。`)
                 this.persistAndNotifyTaskRun(taskRun)
               } else {
-                this.failFastSkipRemaining(taskRun, resolvedItems.length - index - 1, testCase.caseCode)
-                break
+                mainStopped = true
+                taskRun.logs.push(`快速失败：${testCase.caseCode} 执行失败，跳过后续普通步骤（仍会执行始终执行/清理步骤）。`)
+                this.persistAndNotifyTaskRun(taskRun)
               }
             }
           }
@@ -383,7 +265,7 @@ export class TaskRunService {
           taskRun.status = "cancelled"
           taskRun.logs.push("任务已取消。")
         } else {
-          taskRun.status = taskRun.failedCount > 0 ? "failed" : "passed"
+          taskRun.status = hasFailed || taskRun.failedCount > 0 ? "failed" : "passed"
         }
       } catch (error) {
         taskRun.status = taskController.signal.aborted ? "cancelled" : "failed"
@@ -391,7 +273,6 @@ export class TaskRunService {
       } finally {
         taskRun.finishedAt = now()
         taskRun.currentRunId = undefined
-        taskRun.currentAgentId = undefined
         taskRun.runningCount = 0
         const isPollingMidAttempt = opts.effectiveTaskMode.kind === "polling" && !!opts.parentTaskRunId
         if (!isPollingMidAttempt) {
@@ -408,98 +289,17 @@ export class TaskRunService {
     })()
   }
 
-  public async recoverTaskRun(taskRunId: string): Promise<TaskRun | undefined> {
-    if (this.tasks.has(taskRunId)) {
-      return this.db.getTaskRun(taskRunId)
-    }
-
-    const taskRun = this.db.getTaskRun(taskRunId)
-    if (!taskRun) return undefined
-    if (taskRun.status === "passed" || taskRun.status === "failed" || taskRun.status === "cancelled" || taskRun.status === "interrupted") {
-      return taskRun
-    }
-
-    const leaseRequest = this.db.getTaskLease("task-run", taskRunId)?.request ?? {}
-    const task = this.db.getTask(taskRun.taskId)
-    if (!task) {
-      throw new Error(`Task ${taskRun.taskId} not found for task run recovery`)
-    }
-    const effectiveTaskMode = (leaseRequest.taskMode as TaskModeConfig | undefined) ?? taskRun.effectiveTaskMode ?? task.executionMode ?? { kind: "oneshot" }
-    const deadlineAt = typeof leaseRequest.deadlineAt === "string" ? leaseRequest.deadlineAt : undefined
-    const opts = {
-      projectId: taskRun.projectId,
-      taskId: taskRun.taskId,
-      scheduleTriggerId: typeof leaseRequest.scheduleTriggerId === "string" ? leaseRequest.scheduleTriggerId : taskRun.scheduleTriggerId,
-      attemptNo: typeof leaseRequest.attemptNo === "number" ? leaseRequest.attemptNo : taskRun.attemptNo,
-      parentTaskRunId: typeof leaseRequest.parentTaskRunId === "string" ? leaseRequest.parentTaskRunId : taskRun.parentTaskRunId,
-      effectiveTaskMode,
-      deadlineAt,
-      scriptTimeoutMs: typeof leaseRequest.scriptTimeoutMs === "number" ? leaseRequest.scriptTimeoutMs : this.computeScriptTimeoutMsForMode(effectiveTaskMode, deadlineAt),
-    }
-    const resolvedItems = task.items.map((item) => ({
-      item,
-      testCase: this.db.getTestCase(item.caseId),
-    }))
-    const taskController = this.createManagedTaskRunController(taskRun, opts)
-    const previousStatus = taskRun.status
-    taskRun.finishedAt = undefined
-    taskRun.logs.push(`[${new Date().toLocaleTimeString()}] 检测到过期 lease，开始恢复任务执行。`)
-    this.persistAndNotifyTaskRun(taskRun)
-
-    if (taskRun.currentAgentId) {
-      const currentAgent = this.getAgentSessionCallback?.(taskRun.currentAgentId)
-      const currentLease = this.db.getTaskLease("agent", taskRun.currentAgentId)
-      const leaseExpired = !currentLease?.leaseExpiresAt || Date.parse(currentLease.leaseExpiresAt) <= Date.now()
-      if (currentAgent) {
-        if (leaseExpired) {
-          await this.recoverAgentCallback?.(currentAgent.id)
-        }
-        const finishedAgent = await this.waitForAgentCompletion(currentAgent.id)
-        const testCaseCode = this.db.getTestCase(currentAgent.testCaseId)?.caseCode ?? currentAgent.testCaseId
-        this.applyAgentResult(taskRun, testCaseCode, finishedAgent.status)
-        this.persistAndNotifyTaskRun(taskRun)
-      }
-    }
-
-    if (!taskRun.currentAgentId && taskRun.currentRunId) {
-      const currentRun = this.db.getRun(taskRun.currentRunId)
-      const currentLease = this.db.getTaskLease("run", taskRun.currentRunId)
-      const leaseExpired = !currentLease?.leaseExpiresAt || Date.parse(currentLease.leaseExpiresAt) <= Date.now()
-      if (currentRun) {
-        if (currentRun.status !== "passed" && currentRun.status !== "failed" && currentRun.status !== "cancelled" && currentRun.status !== "interrupted" && leaseExpired) {
-          await this.runService.recoverRun(currentRun.id)
-        }
-        const finishedRun = await this.runService.getRunStateService().waitForRunCompletion(currentRun.id)
-        const testCaseCode = this.db.getTestCase(currentRun.testCaseId)?.caseCode ?? currentRun.testCaseId
-        this.applyRunResult(taskRun, testCaseCode, finishedRun.status)
-        this.persistAndNotifyTaskRun(taskRun)
-      }
-    }
-
-    let startIndex = taskRun.passedCount + taskRun.failedCount + taskRun.skippedCount
-    // 恢复路径保留失败策略：只有最近完成的失败步骤仍采用默认 stop 时，才补齐快速失败跳过。
-    if (taskRun.failedCount > 0 && startIndex < resolvedItems.length) {
-      const lastCompletedItem = resolvedItems[startIndex - 1]?.item
-      if (!lastCompletedItem || !this.shouldContinueAfterFailure(lastCompletedItem)) {
-        this.failFastSkipRemaining(taskRun, resolvedItems.length - startIndex, "恢复前的用例")
-        startIndex = resolvedItems.length
-      }
-    }
-    if (previousStatus === "paused") {
-      taskController.pause()
-      taskRun.status = "paused"
-      this.persistAndNotifyTaskRun(taskRun)
-    }
-    this.executeTaskRunLoop(task, taskRun, resolvedItems, taskController, opts, startIndex)
-    return taskRun
-  }
-
-  private resolveTargetUrlOrThrow(projectId: string, targetUrlId?: string): { id?: string; url: string } {
-    const resolved = this.db.resolveTargetUrl(projectId, targetUrlId)
-    if (!resolved) {
-      throw new Error("无法解析目标 URL：请先在项目设置中配置主域名或添加 TargetUrl。")
-    }
-    return resolved
+  private resolveTaskDisplayUrl(task: Task, projectId: string): string {
+    const firstItem = task.items[0]
+    if (firstItem?.url?.trim()) return firstItem.url.trim()
+    const firstCase = firstItem ? this.db.getTestCase(firstItem.caseId) : undefined
+    const effectiveAuthId = firstItem?.authProfileId === null ? undefined : (firstItem?.authProfileId ?? firstCase?.authProfileId)
+    const authProfile = effectiveAuthId ? this.db.getAuthProfile(effectiveAuthId) : undefined
+    const authOverridden = firstItem?.authProfileId !== undefined && firstItem?.authProfileId !== firstCase?.authProfileId
+    if (authOverridden && authProfile?.url?.trim()) return authProfile.url.trim()
+    if (firstCase?.url?.trim()) return firstCase.url.trim()
+    if (authProfile?.url?.trim()) return authProfile.url.trim()
+    return this.db.getProject(projectId)?.testBaseUrl?.trim() || ""
   }
 
   public pauseTaskRun(taskRunId: string): boolean {
@@ -538,10 +338,6 @@ export class TaskRunService {
     if (childRun) {
       this.cancelRunCallback?.(childRun) ?? this.runService.cancelRun(childRun)
     }
-    const childAgent = taskRun?.currentAgentId
-    if (childAgent) {
-      this.cancelAgentCallback?.(childAgent)
-    }
     return ctrl.cancel("Task run cancelled by user.")
   }
 
@@ -563,22 +359,20 @@ export class TaskRunService {
     }
   }
 
-  public async waitForAgentCompletion(sessionId: string): Promise<AgentSession> {
-    for (;;) {
-      const session = this.getAgentSessionCallback?.(sessionId)
-      if (!session) {
-        throw new Error("Agent session not found")
-      }
-      if (session.status === "completed" || session.status === "cancelled" || session.status === "error" || session.status === "interrupted") {
-        return session
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250))
-    }
+  private readonly frozenItems = new WeakMap<Task, ReturnType<TaskRunService["resolveItems"]>>()
+  private resolveItems(task: Task) {
+    return task.items.map((item) => {
+      const current = this.db.getTestCase(item.caseId)
+      if (current && current.projectId !== task.projectId) throw Error("Case is outside this workspace")
+      const release = this.db.delivery.current(item.caseId)
+      const testCase = current && this.db.delivery.live(current, release)
+      return { item, testCase, release }
+    })
   }
 
   public async startTaskRun(request: StartTaskRunRequest): Promise<TaskRun> {
     const task = this.db.getTask(request.taskId)
-    if (!task) {
+    if (!task || task.projectId !== request.projectId) {
       throw new Error("Task not found")
     }
 
@@ -626,10 +420,6 @@ export class TaskRunService {
     })
   }
 
-  /**
-   * deadline 目标时刻来自调度器注入的 deadlineAt（触发器时间），不再由模式自带。
-   * 无 deadlineAt（如手动立即执行）时返回 undefined = 用 runner 默认超时，不卡点。
-   */
   private computeScriptTimeoutMsForMode(mode: TaskModeConfig, deadlineAt?: string): number | undefined {
     if (mode.kind === "deadline") {
       const targetMs = deadlineAt ? Date.parse(deadlineAt) : NaN
@@ -656,57 +446,16 @@ export class TaskRunService {
     const intervalMs = Math.max(0, mode.intervalMs)
     const stopOn = mode.stopOn ?? "success"
     let previous = firstAttempt
-    let attemptNo = (previous.attemptNo ?? 1)
+    let attemptNo = previous.attemptNo ?? 1
 
     while (attemptNo < maxAttempts) {
       const finished = await this.waitForTaskRunCompletion(previous.id)
-      log.info("task_run.polling_attempt_finished", {
-        taskRunId: previous.id,
-        projectId: finished.projectId,
-        taskId: finished.taskId,
-        attemptNo,
-        status: finished.status,
-        passedCount: finished.passedCount,
-        totalCount: finished.totalCount,
-      })
-      if (finished.status === "cancelled" || finished.status === "interrupted") {
-        log.info("task_run.polling_chain_aborted", {
-          taskRunId: previous.id,
-          projectId: finished.projectId,
-          taskId: finished.taskId,
-          attemptNo,
-          status: finished.status,
-        })
-        return
-      }
-      if (stopOn === "success" && finished.status === "passed") {
-        log.info("task_run.polling_chain_completed", {
-          taskRunId: previous.id,
-          projectId: finished.projectId,
-          taskId: finished.taskId,
-          attemptNo,
-          stopOn,
-        })
-        return
-      }
+      if (finished.status === "cancelled" || finished.status === "interrupted") return
+      if (stopOn === "success" && finished.status === "passed") return
       attemptNo += 1
       if (intervalMs > 0) {
-        log.info("task_run.polling_sleep", {
-          taskRunId: previous.id,
-          projectId: previous.projectId,
-          taskId: previous.taskId,
-          attemptNo,
-          intervalMs,
-        })
         await new Promise((resolve) => setTimeout(resolve, intervalMs))
       }
-      log.info("task_run.polling_attempt_starting", {
-        parentTaskRunId: previous.id,
-        projectId: previous.projectId,
-        taskId: previous.taskId,
-        attemptNo,
-      })
-
       const next = await this.runTaskRunOnce(task, {
         projectId: request.projectId,
         taskId: request.taskId,
@@ -725,29 +474,9 @@ export class TaskRunService {
         })
         return undefined
       })
-      if (!next) {
-        log.warn("task_run.polling_chain_stopped", {
-          parentTaskRunId: previous.id,
-          projectId: previous.projectId,
-          taskId: previous.taskId,
-          attemptNo,
-        })
-        return
-      }
-      log.info("task_run.polling_attempt_started", {
-        taskRunId: next.id,
-        projectId: next.projectId,
-        taskId: next.taskId,
-        attemptNo,
-      })
+      if (!next) return
       previous = next
     }
-    log.info("task_run.polling_chain_exhausted", {
-      taskRunId: previous.id,
-      projectId: previous.projectId,
-      taskId: previous.taskId,
-      maxAttempts,
-    })
   }
 
   private async runTaskRunOnce(
@@ -760,32 +489,19 @@ export class TaskRunService {
       parentTaskRunId?: string
       effectiveTaskMode: TaskModeConfig
       scriptTimeoutMs?: number
-      /** deadline 目标时刻（ISO），来自调度器按触发器时间注入；缺省表示无目标、不卡点。 */
       deadlineAt?: string
     },
   ): Promise<TaskRun> {
-    const resolvedItems = task.items.map((item) => {
-      const testCase = this.db.getTestCase(item.caseId)
-      return { item, testCase }
-    })
+    const resolvedItems = this.frozenItems.get(task) ?? this.resolveItems(task)
+    this.frozenItems.set(task, resolvedItems)
 
-    const displayTarget = this.resolveTargetUrlOrThrow(opts.projectId, task.items[0]?.targetUrlId)
-    const taskRun = this.createTaskRun(opts.projectId, opts.taskId, displayTarget.url, resolvedItems.length, displayTarget.id)
+    const displayUrl = this.resolveTaskDisplayUrl(task, opts.projectId)
+    const taskRun = this.createTaskRun(opts.projectId, opts.taskId, displayUrl, resolvedItems.length)
     taskRun.scheduleTriggerId = opts.scheduleTriggerId
     taskRun.attemptNo = opts.attemptNo
     taskRun.parentTaskRunId = opts.parentTaskRunId
     taskRun.effectiveTaskMode = opts.effectiveTaskMode
-    log.info("task_run.attempt_created", {
-      taskRunId: taskRun.id,
-      projectId: taskRun.projectId,
-      taskId: taskRun.taskId,
-      itemCount: resolvedItems.length,
-      effectiveMode: describeTaskMode(opts.effectiveTaskMode),
-      scriptTimeoutMs: opts.scriptTimeoutMs ?? null,
-      attemptNo: opts.attemptNo ?? 1,
-      parentTaskRunId: opts.parentTaskRunId ?? null,
-    })
-    taskRun.logs.push("任务执行链：跳过用例自带前置；默认任一用例失败即快速失败终止；单个步骤可配置为失败后继续。")
+    taskRun.logs.push("任务执行链：跳过用例自带前置；普通步骤失败默认中止主链，标为始终执行（always）的清理步骤仍会执行。")
     if (opts.attemptNo && opts.attemptNo > 1) {
       taskRun.logs.push(`polling · 第 ${opts.attemptNo} 轮（上一轮: ${opts.parentTaskRunId ?? "?"}）。`)
     }
@@ -807,7 +523,7 @@ export class TaskRunService {
 
     this.persistAndNotifyTaskRun(taskRun)
 
-    const taskController = this.createManagedTaskRunController(taskRun, opts)
+    const taskController = this.createManagedTaskRunController(taskRun, opts.projectId)
     this.executeTaskRunLoop(task, taskRun, resolvedItems, taskController, opts)
 
     return taskRun

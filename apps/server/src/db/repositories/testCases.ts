@@ -34,7 +34,7 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
   if (existing) {
     db.prepare(`
           UPDATE test_cases
-          SET project_id = ?, case_code = ?, module_name = ?, module_id = ?, purpose = ?, dependency_case_ids = ?, auth_profile_id = ?, target_url_id = ?, steps = ?,
+          SET project_id = ?, case_code = ?, module_name = ?, module_id = ?, purpose = ?, dependency_case_ids = ?, auth_profile_id = ?, url = ?, needs_stealth = ?, steps = ?,
               expected_result = ?, test_type = ?, bug_id = ?, note = ?, ai_script = ?, contract = ?, api_intended = ?, api_enabled = ?, last_verified_run_id = ?, last_verified_status = ?, last_verified_at = ?, updated_at = ?
           WHERE id = ?
         `).run(
@@ -45,7 +45,8 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
       input.purpose ?? "",
       JSON.stringify(input.dependencyCaseIds ?? []),
       input.authProfileId ?? null,
-      input.defaultTargetUrlId ?? null,
+      input.url?.trim() || null,
+      input.needsStealth ? 1 : 0,
       JSON.stringify(input.steps),
       input.expectedResult,
       input.testType,
@@ -64,9 +65,9 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
   } else {
     db.prepare(`
           INSERT INTO test_cases (
-            id, project_id, case_code, module_name, module_id, purpose, dependency_case_ids, auth_profile_id, target_url_id, steps, expected_result,
+            id, project_id, case_code, module_name, module_id, purpose, dependency_case_ids, auth_profile_id, url, needs_stealth, steps, expected_result,
             test_type, bug_id, note, ai_script, contract, api_intended, api_enabled, latest_script_id, last_verified_run_id, last_verified_status, last_verified_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
       input.id,
       input.projectId,
@@ -76,7 +77,8 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
       input.purpose ?? "",
       JSON.stringify(input.dependencyCaseIds ?? []),
       input.authProfileId ?? null,
-      input.defaultTargetUrlId ?? null,
+      input.url?.trim() || null,
+      input.needsStealth ? 1 : 0,
       JSON.stringify(input.steps),
       input.expectedResult,
       input.testType,
@@ -98,15 +100,13 @@ export const upsertTestCase = (db: DatabaseSync, input: UpsertTestCaseRequest & 
   return getTestCase(db, input.id)
 }
 
-/** 删除用例及其关联数据，返回被删除的 run / agent session id（用于清理产物目录）。 */
+/** 删除用例及其关联数据，返回被删除的 run id（用于清理产物目录）。 */
 export const deleteTestCase = (db: DatabaseSync, testCaseId: string): string[] => {
+  if(db.prepare(`SELECT 1 FROM case_releases r, json_each(r.snapshot,'$.dependencies') d WHERE json_extract(d.value,'$.id')=? LIMIT 1`).get(testCaseId))
+    throw Object.assign(new Error("This case is a dependency of a release."),{statusCode:409})
   const runIds = (db.prepare("SELECT id FROM runs WHERE test_case_id = ?").all(testCaseId) as Array<{ id: string }>).map((row) => row.id)
-  const agentIds = (db.prepare("SELECT id FROM agent_sessions WHERE test_case_id = ?").all(testCaseId) as Array<{ id: string }>).map((row) => row.id)
   db.exec("BEGIN")
   try {
-    db.prepare("DELETE FROM agent_steps WHERE session_id IN (SELECT id FROM agent_sessions WHERE test_case_id = ?)").run(testCaseId)
-    db.prepare("DELETE FROM agent_sessions WHERE test_case_id = ?").run(testCaseId)
-    db.prepare("DELETE FROM recorder_sessions WHERE test_case_id = ?").run(testCaseId)
     db.prepare("DELETE FROM runs WHERE test_case_id = ?").run(testCaseId)
     db.prepare("DELETE FROM scripts WHERE test_case_id = ?").run(testCaseId)
     db.prepare("DELETE FROM test_cases WHERE id = ?").run(testCaseId)
@@ -115,7 +115,7 @@ export const deleteTestCase = (db: DatabaseSync, testCaseId: string): string[] =
     db.exec("ROLLBACK")
     throw error
   }
-  return [...runIds, ...agentIds]
+  return runIds
 }
 
 export const listDependentTestCasesForCase = (db: DatabaseSync, dependencyCaseId: string): TestCase[] => {

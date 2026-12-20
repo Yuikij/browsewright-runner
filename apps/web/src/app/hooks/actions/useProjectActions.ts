@@ -2,10 +2,10 @@ import { useCallback } from "react"
 import type { WorkspaceActionParams } from "../types.js"
 import { request } from "../../api.js"
 import { apiRoutes } from "../../apiRoutes.js"
-import { emptyProjectForm, emptyWorkspaceForm } from "../../workspaceForms.js"
+import { emptyProjectForm } from "../../workspaceForms.js"
 import { useConfirm } from "../../components/ui/confirm.js"
 import { t } from "../../../i18n/index.js"
-import type { Module, Project, AuthProfile, TargetUrl, UpsertAuthProfileRequest } from "@browsewright/shared"
+import type { Module, Project, AuthProfile, UpsertAuthProfileRequest } from "@browsewright/shared"
 
 export function useProjectActions(params: WorkspaceActionParams) {
   const confirm = useConfirm()
@@ -14,7 +14,6 @@ export function useProjectActions(params: WorkspaceActionParams) {
     selectedProject,
     projectForm,
     setProjectForm,
-    setWorkspaceForm,
     setSelectedProjectId,
     setTasks,
     setTestCases,
@@ -22,12 +21,7 @@ export function useProjectActions(params: WorkspaceActionParams) {
     setTaskRuns,
     setRecorderSessions,
     setScripts,
-    setProjectWorkspace,
-    setGitAuthProfiles,
     setAuthProfiles,
-    setWorkspaceTree,
-    setWorkspaceSearchResults,
-    setSelectedWorkspaceFile,
     setSelectedCaseId,
     setActiveRun,
     setBusy,
@@ -61,12 +55,7 @@ export function useProjectActions(params: WorkspaceActionParams) {
     setTaskRuns([])
     setRecorderSessions([])
     setScripts([])
-    setProjectWorkspace(null)
-    setGitAuthProfiles([])
     setAuthProfiles([])
-    setWorkspaceTree([])
-    setWorkspaceSearchResults([])
-    setSelectedWorkspaceFile(null)
     setSelectedCaseId(null)
     setActiveRun(null)
   }
@@ -76,7 +65,6 @@ export function useProjectActions(params: WorkspaceActionParams) {
   const startNewProjectDraft = () => {
     setSelectedProjectId(null)
     setProjectForm(emptyProjectForm())
-    setWorkspaceForm(emptyWorkspaceForm())
   }
 
   const saveProject = async () => {
@@ -261,24 +249,6 @@ export function useProjectActions(params: WorkspaceActionParams) {
     }
   }
 
-  const generateValidationScript = async (profileId: string, targetUrlId: string): Promise<string | null> => {
-    if (!selectedProject) return null
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await request<{ taskId: string }>(
-        apiRoutes.authProfiles.generateValidationScript(profileId),
-        { method: "POST", body: JSON.stringify({ projectId: selectedProject.id, targetUrlId }) },
-      )
-      setBusy(false)
-      return result.data.taskId
-    } catch (reason) {
-      setError((reason as Error).message)
-      setBusy(false)
-      return null
-    }
-  }
-
   const refreshAuthProfiles = useCallback(async () => {
     if (!selectedProject) return
     const result = await request<AuthProfile[]>(apiRoutes.projects.authProfiles(selectedProject.id))
@@ -286,18 +256,17 @@ export function useProjectActions(params: WorkspaceActionParams) {
   }, [selectedProject, setAuthProfiles])
 
   /**
-   * 设置 / 清除某 (profile, targetUrl) 行的"登录后 URL"覆盖。
+   * 设置 / 清除某登录态的"登录后 URL"覆盖。
    * 传 null 表示清除覆盖，回退到自动采集值（postLoginUrlAuto）。
    */
   const setAuthProfilePostLoginUrl = async (
     profileId: string,
-    targetUrlId: string,
     postLoginUrl: string | null,
   ): Promise<boolean> => {
     if (!selectedProject) return false
     setError(null)
     try {
-      await request(apiRoutes.authProfiles.setPostLoginUrl(profileId, targetUrlId), {
+      await request(apiRoutes.authProfiles.setPostLoginUrl(profileId), {
         method: "PATCH",
         body: JSON.stringify({ postLoginUrl }),
       })
@@ -311,102 +280,22 @@ export function useProjectActions(params: WorkspaceActionParams) {
   }
 
   /**
-   * 手动刷新登录态（按 targetUrl 维度）：跑该登录态的来源登录用例，把 storageState 写入 (profile, targetUrl) 行。
+   * 手动刷新登录态：跑该登录态配置的 sourceCase 并写回 storageState。
    */
   const refreshAuthProfileState = async (
     profileId: string,
-    targetUrlId: string,
-  ): Promise<{ runId: string; targetUrlId: string; testBaseUrl: string } | null> => {
+  ): Promise<{ runId: string; testBaseUrl: string } | null> => {
     if (!selectedProject) return null
     setError(null)
     try {
-      const result = await request<{ runId: string; targetUrlId: string; testBaseUrl: string }>(
+      const result = await request<{ runId: string; testBaseUrl: string }>(
         apiRoutes.authProfiles.refreshState(profileId),
-        { method: "POST", body: JSON.stringify({ targetUrlId }) },
+        { method: "POST", body: JSON.stringify({}) },
       )
       return result.data
     } catch (reason) {
       setError((reason as Error).message)
       return null
-    }
-  }
-
-  /**
-   * 触发"检查登录状态"重放任务（按 targetUrl）。
-   */
-  const checkLoginStatus = async (profileId: string, targetUrlId: string): Promise<string | null> => {
-    if (!selectedProject) return null
-    setError(null)
-    try {
-      const result = await request<{ taskId: string }>(
-        apiRoutes.authProfiles.checkLoginStatus(profileId),
-        { method: "POST", body: JSON.stringify({ projectId: selectedProject.id, targetUrlId }) },
-      )
-      return result.data.taskId
-    } catch (reason) {
-      setError((reason as Error).message)
-      return null
-    }
-  }
-
-  // ----- TargetUrl CRUD -----
-  const listTargetUrls = async (projectId?: string): Promise<TargetUrl[]> => {
-    const pid = projectId ?? selectedProject?.id
-    if (!pid) return []
-    const result = await request<TargetUrl[]>(apiRoutes.projects.targetUrls(pid))
-    return result.data
-  }
-
-  const createTargetUrl = async (label: string, url: string, needsStealth?: boolean): Promise<TargetUrl | null> => {
-    if (!selectedProject) return null
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await request<TargetUrl>(apiRoutes.projects.targetUrls(selectedProject.id), {
-        method: "POST",
-        body: JSON.stringify({ label, url, needsStealth }),
-      })
-      await refreshWorkspace(selectedProject.id)
-      return result.data
-    } catch (reason) {
-      setError((reason as Error).message)
-      return null
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const updateTargetUrl = async (id: string, patch: { label?: string; url?: string; needsStealth?: boolean }): Promise<TargetUrl | null> => {
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await request<TargetUrl>(apiRoutes.targetUrls.update(id), {
-        method: "PATCH",
-        body: JSON.stringify(patch),
-      })
-      if (selectedProject) await refreshWorkspace(selectedProject.id)
-      return result.data
-    } catch (reason) {
-      setError((reason as Error).message)
-      return null
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const deleteTargetUrl = async (id: string): Promise<boolean> => {
-    if (!await confirm(t("actions.targetUrlDeleteConfirm"))) return false
-    setBusy(true)
-    setError(null)
-    try {
-      await request(apiRoutes.targetUrls.remove(id), { method: "DELETE" })
-      if (selectedProject) await refreshWorkspace(selectedProject.id)
-      return true
-    } catch (reason) {
-      setError((reason as Error).message)
-      return false
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -422,15 +311,9 @@ export function useProjectActions(params: WorkspaceActionParams) {
     deleteModule,
     saveAuthProfile,
     deleteAuthProfile,
-    generateValidationScript,
     refreshAuthProfiles,
-    checkLoginStatus,
     refreshAuthProfileState,
     setAuthProfilePostLoginUrl,
-    listTargetUrls,
-    createTargetUrl,
-    updateTargetUrl,
-    deleteTargetUrl,
     refreshWorkspace, // Exposed internally for other actions
   }
 }

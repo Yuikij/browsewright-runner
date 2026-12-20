@@ -8,7 +8,7 @@ import {
   type TestCase,
 } from "@browsewright/shared"
 import { store } from "../store.js"
-import { getRequestLlmOwnerKey } from "../auth.js"
+import { agentGrant, actor } from "../auth.js"
 
 const contractFieldTypes = ["string", "number", "integer", "boolean", "array", "object"] as const
 
@@ -189,11 +189,14 @@ const sanitizeToolName = (raw: string) => {
 
 export async function caseApiRoutes(app: FastifyInstance) {
   // 列出所有「已开启 API + 有契约」的用例，映射为 MCP tool 描述（MCP server 据此暴露 tools）。
-  app.get("/mcp/tools", async (): Promise<ApiEnvelope<McpToolDescriptor[]>> => {
-    const cases = await store.listAllTestCases()
+  app.get("/mcp/tools", async (request): Promise<ApiEnvelope<McpToolDescriptor[]>> => {
+    const grant=agentGrant(request)
+    const cases = grant ? await store.listTestCases(grant.projectId) : await store.listAllTestCases()
     const used = new Set<string>()
     const tools: McpToolDescriptor[] = []
-    for (const testCase of cases) {
+    for (const item of cases) {
+      if(grant&&!store.delivery.current(item.id))continue
+      const testCase=store.delivery.live(item)
       if (!testCase.apiEnabled || !testCase.contract || !testCase.latestScriptId) continue
       let name = sanitizeToolName(testCase.caseCode)
       if (used.has(name)) name = `${name}_${testCase.id.slice(-6)}`
@@ -228,22 +231,6 @@ export async function caseApiRoutes(app: FastifyInstance) {
     return { data: await store.updateTestCaseContract(params.testCaseId, contract) }
   })
 
-  // AI 生成契约草稿：基于已有脚本 + 用例目的，让 LLM 反推入参/响应。只返回草稿，由前端 review 后再 PUT 冻结。
-  app.post("/test-cases/:testCaseId/contract/generate", async (request, reply): Promise<ApiEnvelope<CaseContract> | undefined> => {
-    const params = z.object({ testCaseId: z.string() }).parse(request.params)
-    const testCase = await store.getTestCase(params.testCaseId)
-    if (!testCase) {
-      reply.code(404).send({ message: "用例不存在" })
-      return
-    }
-    const contract = await store.generateCaseContract({
-      projectId: testCase.projectId,
-      testCaseId: testCase.id,
-      llmOwnerKey: getRequestLlmOwnerKey(request),
-    })
-    return { data: contract }
-  })
-
   // 开关：开启/关闭对外 API 暴露。
   app.post("/test-cases/:testCaseId/api-enabled", async (request): Promise<ApiEnvelope<TestCase | undefined>> => {
     const params = z.object({ testCaseId: z.string() }).parse(request.params)
@@ -262,36 +249,61 @@ export async function caseApiRoutes(app: FastifyInstance) {
   app.post("/test-cases/:testCaseId/invoke", async (request, reply): Promise<InvokeCaseResponse> => {
     const params = z.object({ testCaseId: z.string() }).parse(request.params)
     // 入参信封兼容两种写法，调用方可「无脑调」：
-    //   1) 包裹式：{ "params": { ... }, "targetUrlId"?: "..." }（前端测试表单 / MCP 走这条）
+    //   1) 包裹式：{ "params": { ... }, "url"?: "...", "authProfileId"?: "..." }（前端测试表单 / MCP 走这条）
     //   2) 扁平式：{ "<paramName>": ... }（Postman / curl 直接把入参铺在顶层最自然）
     // 历史只认包裹式，导致扁平 body 里的入参被静默丢弃、回落到 contract 的 default，用户传的值不生效。
     const body = z
       .object({
         params: z.record(z.string(), z.unknown()).optional(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
+        authProfileId: z.string().nullable().optional(),
       })
       .passthrough()
       .parse(request.body ?? {})
+    const grant=agentGrant(request)
+    if(grant){
+      if(grant.scope==="workspace"){
+        const tc=await store.getTestCase(params.testCaseId)
+        if(!tc||tc.projectId!==grant.projectId){
+          reply.code(403)
+          return {ok:false,status:"forbidden"}
+        }
+        store.delivery.event(grant.projectId,grant.id,"invoke",params.testCaseId)
+      }else{
+        const pinned=store.delivery.current(params.testCaseId)
+        if(!pinned || pinned.snapshot.root.projectId!==grant.projectId || body.url!==undefined || body.authProfileId!==undefined){
+          reply.code(403)
+          return {ok:false,status:"forbidden"}
+        }
+        store.delivery.event(grant.projectId,grant.id,"invoke",params.testCaseId+"@"+pinned.revision)
+      }
+    }
     let invokeParams = body.params
     if (invokeParams === undefined) {
       const flat: Record<string, unknown> = {}
       for (const [key, value] of Object.entries(body)) {
-        if (key === "params" || key === "targetUrlId") continue
+        if (key === "params" || key === "url" || key === "authProfileId") continue
         flat[key] = value
       }
       if (Object.keys(flat).length > 0) invokeParams = flat
     }
     let result: InvokeCaseResponse
     try {
-      result = await store.invokeCase({ testCaseId: params.testCaseId, params: invokeParams, targetUrlId: body.targetUrlId })
+      const key=request.headers["idempotency-key"]
+      if(key!==undefined&&(typeof key!=="string"||!/^[-a-zA-Z0-9._:]{1,150}$/.test(key)))throw Error("Invalid Idempotency-Key")
+      result = await store.invokeCase({ testCaseId: params.testCaseId, params: invokeParams, url: body.url, authProfileId: body.authProfileId,
+        retry:key?{actor:actor(request),key}:undefined })
     } catch (error) {
       reply.code(400)
+      if(grant)return {ok:false,status:"rejected"}
       return { ok: false, status: "rejected", errors: [error instanceof Error ? error.message : String(error)] }
     }
     if (!result.ok) {
       if (result.status === "invalid_params") reply.code(400)
+      else if (result.status === "key_conflict" || result.status === "review_required") reply.code(409)
       else if (result.status === "busy") reply.code(429)
       else reply.code(502)
+      if(grant)return {ok:false,status:result.status,runId:result.runId}
     }
     return result
   })
@@ -304,6 +316,6 @@ export async function caseApiRoutes(app: FastifyInstance) {
       reply.code(404).type("text/html").send("<h1>用例不存在</h1>")
       return
     }
-    reply.type("text/html; charset=utf-8").send(renderApiDocHtml(buildContractDoc(testCase)))
+    reply.type("text/html; charset=utf-8").send(renderApiDocHtml(buildContractDoc(store.delivery.live(testCase))))
   })
 }

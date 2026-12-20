@@ -21,8 +21,7 @@ export function AuthProfileSidebar({
       <div className="space-y-1.5 max-h-[70vh] overflow-y-auto pr-1">
         {profiles.map((profile) => {
           const isActive = profile.id === selectedId
-          const hasScript = Boolean(profile.validationScript)
-          const hasAnyState = profile.states.some((s) => Boolean(s.storageStateJson))
+          const hasState = Boolean(profile.storageStateJson)
           return (
             <div
               key={profile.id}
@@ -46,8 +45,7 @@ export function AuthProfileSidebar({
                   {profile.name}
                 </strong>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className={`size-1.5 rounded-full ${hasAnyState ? "bg-emerald-500" : "bg-rose-500"}`} title={hasAnyState ? t("auth.hasStorageState") : t("auth.noStorageState")} />
-                  <span className={`size-1.5 rounded-full ${hasScript ? "bg-blue-500" : "bg-amber-500"}`} title={hasScript ? t("auth.scriptGenerated") : t("auth.scriptNotGenerated")} />
+                  <span className={`size-1.5 rounded-full ${hasState ? "bg-emerald-500" : "bg-rose-500"}`} title={hasState ? t("auth.hasStorageState") : t("auth.noStorageState")} />
                   <button
                     type="button"
                     onClick={(event) => { event.stopPropagation(); onEdit(profile) }}
@@ -61,8 +59,8 @@ export function AuthProfileSidebar({
               {profile.description ? (
                 <p className="mt-1 text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">{profile.description}</p>
               ) : null}
-              <p className="mt-1 text-[10px] text-muted-foreground font-mono">
-                {t("auth.urlStateCountLabel", { count: profile.states.length })}
+              <p className="mt-1 text-[10px] text-muted-foreground font-mono truncate" title={profile.url}>
+                {profile.url || "未设置 URL"}
               </p>
             </div>
           )

@@ -2,42 +2,12 @@ import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import type {
   ApiEnvelope,
-  CopilotPollDeviceFlowRequest,
-  CopilotSessionResponse,
-  CopilotStartDeviceFlowRequest,
-  CreateScriptVersionRequest,
-  CreateScriptVersionResponse,
   ExecutionRun,
-  GenerateScriptRequest,
-  GenerateScriptResponse,
-  GitAuthProfile,
-  ImportLocalWorkspaceRequest,
-  LlmState,
-  LlmSessionConfig,
-  UpsertLlmConfigRequest,
-  Module,
-  Project,
-  ProjectWorkspace,
   RecorderInteractionRequest,
   RecorderSession,
   ScriptArtifact,
   StartRecorderSessionRequest,
-  StartRunRequest,
-  StartRunResponse,
-  StartVerificationRequest,
-  StartVerificationResponse,
   StopRecorderSessionRequest,
-  SyncProjectWorkspaceRequest,
-  TestCase,
-  ActivateLlmConfigRequest,
-  UpsertGitAuthProfileRequest,
-  UpsertModuleRequest,
-  UpsertProjectRequest,
-  UpsertProjectWorkspaceRequest,
-  UpsertTestCaseRequest,
-  WorkspaceFileContent,
-  WorkspaceSearchMatch,
-  WorkspaceTreeEntry,
 } from "@browsewright/shared"
 import { store } from "../store.js"
 import { createSseStream } from "../sse.js"
@@ -50,7 +20,7 @@ export async function recorderRoutes(app: FastifyInstance) {
       .object({
         projectId: z.string(),
         testCaseId: z.string(),
-        targetUrlId: z.string().optional(),
+        url: z.string().optional(),
       })
       .parse(request.body) as StartRecorderSessionRequest
   
