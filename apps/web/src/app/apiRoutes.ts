@@ -71,7 +71,14 @@ export const apiRoutes = {
     remove: (taskId: string) => api(taskPath(taskId)),
     runs: (taskId: string) => api(`${taskPath(taskId)}/runs`),
     run: (taskId: string) => api(`${taskPath(taskId)}/run`),
+    createLink: (taskId: string) => api(`${taskPath(taskId)}/links`),
     scheduleTriggers: (taskId: string) => api(`${taskPath(taskId)}/schedule-triggers`),
+  },
+
+  taskLinks: {
+    detail: (linkId: string) => api(`/task-links/${enc(linkId)}`),
+    open: (linkId: string) => api(`/task-links/${enc(linkId)}/open`),
+    rerun: (linkId: string) => api(`/task-links/${enc(linkId)}/rerun`),
   },
 
   collections: {

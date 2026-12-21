@@ -5,7 +5,7 @@ import type { AuthProfile, TaskArtifactPolicy, TaskItem, TaskModeConfig, TestCas
 import { Button } from "../../components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
 import { Field, inputClassName } from "../../components/ui/field"
-import { buildTaskShareUrl, copyTextToClipboard } from "../../utils"
+import { mintAndCopyTaskLink } from "../../taskLinkActions"
 import { t } from "../../../i18n/index.js"
 
 type TaskEditorProps = {
@@ -51,8 +51,8 @@ export function TaskEditor({
 
   const handleCopyShareUrl = async () => {
     if (!savedTaskId) return
-    const ok = await copyTextToClipboard(buildTaskShareUrl(savedTaskId))
-    if (ok) {
+    const url = await mintAndCopyTaskLink(savedTaskId).catch(() => null)
+    if (url) {
       setCopiedLink(true)
       window.setTimeout(() => setCopiedLink(false), 2000)
     }
@@ -389,7 +389,7 @@ export function TaskEditor({
               <Button
                 variant="ghost"
                 type="button"
-                title={buildTaskShareUrl(savedTaskId)}
+                title={t("tasks.copyShareUrlHint")}
                 className="h-10 px-4 text-xs font-medium border border-border/60 hover:bg-secondary/60 rounded-xl flex items-center gap-1.5 cursor-pointer"
                 onClick={() => void handleCopyShareUrl()}
               >

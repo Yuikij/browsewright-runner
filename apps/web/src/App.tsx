@@ -6,7 +6,7 @@ import { request, type RequestError } from "./app/api"
 import { useWorkspaceController } from "./app/useWorkspaceController"
 import { WorkspaceShell } from "./app/WorkspaceShell"
 import { TaskStandaloneView } from "./app/TaskStandaloneView"
-import { parseStandaloneTaskId } from "./app/utils"
+import { parseStandaloneRoute } from "./app/utils"
 import { Card, CardContent } from "./app/components/ui/card"
 import type { ReadyWorkspaceController } from "./app/useWorkspaceController"
 import { FormEvent, useEffect, useState } from "react"
@@ -61,9 +61,12 @@ export function App() {
     return <LoginPage error={authError} onLoggedIn={setAuthSession} />
   }
 
-  const standaloneTaskId = parseStandaloneTaskId(pathname)
-  if (standaloneTaskId) {
-    return <TaskStandaloneView taskId={standaloneTaskId} />
+  const standaloneRoute = parseStandaloneRoute(pathname)
+  if (standaloneRoute?.kind === "link") {
+    return <TaskStandaloneView linkId={standaloneRoute.linkId} />
+  }
+  if (standaloneRoute?.kind === "task") {
+    return <TaskStandaloneView taskId={standaloneRoute.taskId} />
   }
 
   return <WorkspaceApp authSession={authSession} onLogout={logout} />

@@ -16,7 +16,8 @@ import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
 import { Card, CardContent } from "../../components/ui/card"
 import { inputClassName } from "../../components/ui/field"
-import { buildTaskShareUrl, copyTextToClipboard, formatDateTime, formatDuration, resolveUrl, translateStatus } from "../../utils"
+import { formatDateTime, formatDuration, resolveUrl, translateStatus } from "../../utils"
+import { mintAndCopyTaskLink } from "../../taskLinkActions"
 import { t } from "../../../i18n/index.js"
 
 const ALL_BUILTINS: TaskCollectionBuiltinColumn[] = ["task", "status", "result", "evidence", "duration"]
@@ -90,8 +91,8 @@ export function TaskCollectionsView({
   const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null)
 
   const handleCopyTaskLink = async (taskId: string) => {
-    const ok = await copyTextToClipboard(buildTaskShareUrl(taskId))
-    if (ok) {
+    const url = await mintAndCopyTaskLink(taskId).catch(() => null)
+    if (url) {
       setCopiedTaskId(taskId)
       window.setTimeout(() => setCopiedTaskId((cur) => (cur === taskId ? null : cur)), 2000)
     }

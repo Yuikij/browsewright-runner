@@ -465,11 +465,46 @@ try {
     await delay(1200)
     const secondRuns = await api("tasks/" + shareWf.id + "/runs")
     assert.equal(secondRuns.length, 1, "reloading already-run /t/:taskId must NOT auto-run again")
+
+    // Unique per-instance /r/lnk_... links via bw_link
+    const link1 = await call(wsClient, "bw_link", { action: "create", taskId: shareWf.id, label: "v2.3" })
+    const link2 = await call(wsClient, "bw_link", { action: "create", taskId: shareWf.id, label: "v2.4" })
+    assert.notEqual(link1.id, link2.id, "each bw_link create must mint a unique link id")
+    assert.notEqual(link1.shareUrl, link2.shareUrl, "each bw_link create must mint a unique shareUrl")
+    assert(link1.shareUrl.includes("/r/" + link1.id))
+    assert.equal(link1.taskRunId, null)
+
+    // First open of link1 auto-runs and permanently binds run #2
+    await sharePage.goto(link1.shareUrl)
+    await sharePage.getByRole("heading", { name: "standalone_share_check" }).waitFor({ timeout: 15000 })
+    await sharePage.getByText("v2.3", { exact: true }).waitFor({ timeout: 10000 })
+    await sharePage.getByText("成功", { exact: true }).first().waitFor({ timeout: 30000 })
+    const afterLink1Runs = await api("tasks/" + shareWf.id + "/runs")
+    assert.equal(afterLink1Runs.length, 2, "opening fresh link1 should trigger a new run")
+    const link1After = await call(wsClient, "bw_link", { action: "get", id: link1.id })
+    assert(link1After.link.taskRunId, "link1 must be bound to its taskRunId")
+
+    // Reloading link1 must NOT trigger another run
+    await sharePage.reload()
+    await sharePage.getByText("成功", { exact: true }).first().waitFor({ timeout: 10000 })
+    await delay(1000)
+    assert.equal((await api("tasks/" + shareWf.id + "/runs")).length, 2, "reloading link1 must NOT re-run")
+
+    // Opening link2 triggers a separate independent run #3 without affecting link1
+    await sharePage.goto(link2.shareUrl)
+    await sharePage.getByText("v2.4", { exact: true }).waitFor({ timeout: 10000 })
+    await sharePage.getByText("成功", { exact: true }).first().waitFor({ timeout: 30000 })
+    const afterLink2Runs = await api("tasks/" + shareWf.id + "/runs")
+    assert.equal(afterLink2Runs.length, 3, "opening fresh link2 should trigger an independent run")
+    const link1Check = await call(wsClient, "bw_link", { action: "get", id: link1.id })
+    const link2Check = await call(wsClient, "bw_link", { action: "get", id: link2.id })
+    assert.equal(link1Check.link.taskRunId, link1After.link.taskRunId, "link1 binding must stay immutable")
+    assert.notEqual(link1Check.link.taskRunId, link2Check.link.taskRunId, "link1 and link2 must point to distinct runs")
   } finally {
     await shareBrowser.close()
   }
   await call(wsClient, "bw_delete", { id: shareWf.id })
-  console.log("PASS standalone /t/:taskId auto-runs once when never run, shows result without auto-rerun on reload")
+  console.log("PASS standalone /t/:taskId and unique per-instance /r/:linkId isolation via bw_link")
   console.log("PASS 1-connection --project MCP full loop (bw_sdk/save/run/runs/schedule/config/release + demo_orders)")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)

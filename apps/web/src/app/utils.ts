@@ -109,14 +109,38 @@ export const buildTaskShareUrl = (taskId: string) => {
   return `${window.location.origin}/t/${encodeURIComponent(taskId)}`
 }
 
-export const parseStandaloneTaskId = (pathname: string): string | null => {
-  const match = pathname.match(/^\/t\/([^/?#]+)\/?$/)
-  if (!match) return null
-  try {
-    return decodeURIComponent(match[1])
-  } catch {
-    return match[1]
+export const buildTaskLinkShareUrl = (linkId: string) => {
+  if (typeof window === "undefined") return `/r/${encodeURIComponent(linkId)}`
+  return `${window.location.origin}/r/${encodeURIComponent(linkId)}`
+}
+
+export type StandaloneRoute =
+  | { kind: "link"; linkId: string }
+  | { kind: "task"; taskId: string }
+
+export const parseStandaloneRoute = (pathname: string): StandaloneRoute | null => {
+  const linkMatch = pathname.match(/^\/r\/([^/?#]+)\/?$/)
+  if (linkMatch) {
+    try {
+      return { kind: "link", linkId: decodeURIComponent(linkMatch[1]) }
+    } catch {
+      return { kind: "link", linkId: linkMatch[1] }
+    }
   }
+  const taskMatch = pathname.match(/^\/t\/([^/?#]+)\/?$/)
+  if (taskMatch) {
+    try {
+      return { kind: "task", taskId: decodeURIComponent(taskMatch[1]) }
+    } catch {
+      return { kind: "task", taskId: taskMatch[1] }
+    }
+  }
+  return null
+}
+
+export const parseStandaloneTaskId = (pathname: string): string | null => {
+  const route = parseStandaloneRoute(pathname)
+  return route?.kind === "task" ? route.taskId : null
 }
 
 export const copyTextToClipboard = async (text: string): Promise<boolean> => {

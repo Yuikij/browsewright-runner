@@ -1,4 +1,5 @@
 import type { Identifier } from "./core.js"
+import type { TaskRun } from "./run.js"
 
 export type TaskRunStatus =
   | "queued"
@@ -113,4 +114,28 @@ export interface ScheduleTrigger {
   nextFireAt?: string
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * 每次「复制直达链接」签发的独立运行实例链接（`/r/:linkId`）：
+ * - 签发时不立即创建空运行记录；
+ * - 首次打开链接时原子触发一次 TaskRun 并永久绑定；
+ * - 后续再打开永远展示这一次的结果/录屏/截图，除非显式点击「重新运行」。
+ */
+export interface TaskLink {
+  id: Identifier
+  projectId: Identifier
+  taskId: Identifier
+  taskRunId?: Identifier | null
+  label?: string
+  shareUrl?: string
+  createdAt: string
+  triggeredAt?: string | null
+}
+
+export interface OpenTaskLinkResponse {
+  link: TaskLink
+  task: Task
+  taskRun: TaskRun | null
+  autoStarted: boolean
 }

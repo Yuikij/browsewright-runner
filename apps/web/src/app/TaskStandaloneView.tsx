@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type {
   ExecutionRun,
   ExecutionStep,
+  OpenTaskLinkResponse,
   StartTaskRunResponse,
   Task,
+  TaskLink,
   TaskRun,
   TestCase,
 } from "@browsewright/shared"
@@ -19,6 +21,7 @@ import { Button } from "./components/ui/button"
 import { Card, CardContent } from "./components/ui/card"
 import { inputClassName } from "./components/ui/field"
 import {
+  buildTaskLinkShareUrl,
   buildTaskShareUrl,
   copyTextToClipboard,
   formatDateTime,
@@ -71,7 +74,9 @@ const formatOutputValue = (value: unknown): string => {
   }
 }
 
-export function TaskStandaloneView({ taskId }: { taskId: string }) {
+export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: string; linkId?: string }) {
+  const isLinkMode = Boolean(linkId)
+  const [linkMeta, setLinkMeta] = useState<TaskLink | null>(null)
   const [task, setTask] = useState<Task | null>(null)
   const [runs, setRuns] = useState<TaskRun[]>([])
   const [selectedTaskRunId, setSelectedTaskRunId] = useState<string | null>(null)
@@ -92,7 +97,10 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
   const [submittingHuman, setSubmittingHuman] = useState(false)
 
   const userPickedChildRef = useRef(false)
-  const shareUrl = useMemo(() => buildTaskShareUrl(taskId), [taskId])
+  const shareUrl = useMemo(() => {
+    if (linkId) return buildTaskLinkShareUrl(linkId)
+    return buildTaskShareUrl(taskIdProp ?? task?.id ?? "")
+  }, [linkId, taskIdProp, task?.id])
 
   const loadChildRuns = useCallback(async (runIds: string[]) => {
     if (runIds.length === 0) {
@@ -119,7 +127,26 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
       setError(null)
       userPickedChildRef.current = false
       try {
-        const res = await request<StartTaskRunResponse>(apiRoutes.tasks.run(taskId), {
+        if (linkId) {
+          const res = await request<OpenTaskLinkResponse>(apiRoutes.taskLinks.rerun(linkId), {
+            method: "POST",
+            body: JSON.stringify({}),
+          })
+          setLinkMeta(res.data.link)
+          setTask(res.data.task)
+          const nextTaskRun = res.data.taskRun
+          setAutoStarted(false)
+          if (nextTaskRun) {
+            setSelectedTaskRunId(nextTaskRun.id)
+            setSelectedTaskRun(nextTaskRun)
+            setChildRuns([])
+            setSelectedChildRunId(null)
+            setRuns([nextTaskRun])
+          }
+          return
+        }
+        if (!taskIdProp) return
+        const res = await request<StartTaskRunResponse>(apiRoutes.tasks.run(taskIdProp), {
           method: "POST",
           body: JSON.stringify({}),
         })
@@ -136,7 +163,7 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
         setRerunning(false)
       }
     },
-    [taskId],
+    [linkId, taskIdProp],
   )
 
   const refreshAll = useCallback(async () => {
@@ -144,12 +171,43 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
     setError(null)
     setNotFound(false)
     try {
-      const taskRes = await request<Task>(apiRoutes.tasks.detail(taskId))
+      if (linkId) {
+        const res = await request<OpenTaskLinkResponse>(apiRoutes.taskLinks.open(linkId), {
+          method: "POST",
+          body: JSON.stringify({}),
+        })
+        const { link, task: loadedTask, taskRun: boundRun, autoStarted: startedNow } = res.data
+        setLinkMeta(link)
+        setTask(loadedTask)
+        setAutoStarted(startedNow)
+        const casesRes = await request<TestCase[]>(apiRoutes.projects.testCases(loadedTask.projectId)).catch(() => ({
+          data: [] as TestCase[],
+        }))
+        setCasesMap(new Map((casesRes.data ?? []).map((item) => [item.id, item])))
+        if (boundRun) {
+          setRuns([boundRun])
+          setSelectedTaskRunId(boundRun.id)
+          setSelectedTaskRun(boundRun)
+          await loadChildRuns(boundRun.runIds)
+        } else {
+          setRuns([])
+          setSelectedTaskRunId(null)
+          setSelectedTaskRun(null)
+          setChildRuns([])
+        }
+        return
+      }
+
+      if (!taskIdProp) {
+        setNotFound(true)
+        return
+      }
+      const taskRes = await request<Task>(apiRoutes.tasks.detail(taskIdProp))
       const loadedTask = taskRes.data
       setTask(loadedTask)
 
       const [runsRes, casesRes] = await Promise.all([
-        request<TaskRun[]>(apiRoutes.tasks.runs(taskId)),
+        request<TaskRun[]>(apiRoutes.tasks.runs(taskIdProp)),
         request<TestCase[]>(apiRoutes.projects.testCases(loadedTask.projectId)).catch(() => ({ data: [] as TestCase[] })),
       ])
 
@@ -162,8 +220,8 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
         setSelectedTaskRunId(latest.id)
         setSelectedTaskRun(latest)
         await loadChildRuns(latest.runIds)
-      } else if (!autoStartedTaskIds.has(taskId)) {
-        autoStartedTaskIds.add(taskId)
+      } else if (!autoStartedTaskIds.has(taskIdProp)) {
+        autoStartedTaskIds.add(taskIdProp)
         await triggerRun(true)
       }
     } catch (reason) {
@@ -176,7 +234,7 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
     } finally {
       setLoading(false)
     }
-  }, [taskId, loadChildRuns, triggerRun])
+  }, [linkId, taskIdProp, loadChildRuns, triggerRun])
 
   useEffect(() => {
     void refreshAll()
@@ -411,6 +469,11 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
               <h1 className="text-base sm:text-lg font-semibold tracking-tight text-foreground truncate">
                 {task.name}
               </h1>
+              {linkMeta ? (
+                <span className="text-[10px] font-mono text-muted-foreground bg-secondary/70 border border-border/50 px-2 py-0.5 rounded-full">
+                  {linkMeta.label || linkMeta.id}
+                </span>
+              ) : null}
               {selectedTaskRun ? (
                 <Badge tone={statusTone}>{translateStatus(selectedTaskRun.status)}</Badge>
               ) : null}
@@ -431,7 +494,7 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {runs.length > 1 ? (
+            {!isLinkMode && runs.length > 1 ? (
               <select
                 aria-label={t("standalone.runHistorySelect")}
                 className={`${inputClassName} !h-8 !w-auto text-xs font-mono bg-secondary/30`}
@@ -481,7 +544,7 @@ export function TaskStandaloneView({ taskId }: { taskId: string }) {
               className="h-8 rounded-xl text-xs cursor-pointer"
             >
               <span className="material-symbols-outlined text-sm">{copied ? "check" : "link"}</span>
-              {copied ? t("tasks.copiedShareUrl") : t("tasks.copyShareUrl")}
+              {copied ? t("standalone.copiedCurrentLink") : t("standalone.copyCurrentLink")}
             </Button>
 
             <a href={consoleHref} className="inline-flex">

@@ -59,6 +59,10 @@ import {
   upsertTaskCollectionRows,
   deleteTaskCollectionRow,
   reorderTaskCollectionRows,
+  createTaskLink,
+  getTaskLink,
+  listTaskLinksForTask,
+  bindTaskLinkRun,
   AuthProfileRepository,
   DataTableRepository,
   listScheduleTriggers,
@@ -94,6 +98,7 @@ import type {
   Task,
   TaskCollection,
   TaskCollectionRow,
+  TaskLink,
   TaskRun,
   TestCase,
   UpsertModuleRequest,
@@ -534,6 +539,24 @@ export class BrowsewrightDatabase {
 
   reorderTaskCollectionRows(collectionId: string, rowIds: string[]) {
     reorderTaskCollectionRows(this.db, collectionId, rowIds)
+  }
+
+  // -- TaskLinks --
+
+  createTaskLink(input: { id: string; projectId: string; taskId: string; label?: string }): TaskLink {
+    return createTaskLink(this.db, input)
+  }
+
+  getTaskLink(linkId: string): TaskLink | undefined {
+    return getTaskLink(this.db, linkId)
+  }
+
+  listTaskLinksForTask(taskId: string): TaskLink[] {
+    return listTaskLinksForTask(this.db, taskId)
+  }
+
+  bindTaskLinkRun(linkId: string, taskRunId: string, triggeredAt: string): TaskLink | undefined {
+    return bindTaskLinkRun(this.db, linkId, taskRunId, triggeredAt)
   }
 
 }

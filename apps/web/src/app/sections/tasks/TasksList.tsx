@@ -4,7 +4,7 @@ import type { Task } from "@browsewright/shared"
 import { EmptyState } from "../../components/empty-state"
 import { Badge } from "../../components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
-import { buildTaskShareUrl, copyTextToClipboard } from "../../utils"
+import { mintAndCopyTaskLink } from "../../taskLinkActions"
 import { describeTaskMode } from "./shared"
 import { t } from "../../../i18n/index.js"
 
@@ -19,8 +19,8 @@ type TasksListProps = {
 export function TasksList({ selectedTaskId, tasks, onSelectTask, onRunTask, busy }: TasksListProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const handleCopy = async (taskId: string) => {
-    const ok = await copyTextToClipboard(buildTaskShareUrl(taskId))
-    if (ok) {
+    const url = await mintAndCopyTaskLink(taskId).catch(() => null)
+    if (url) {
       setCopiedId(taskId)
       window.setTimeout(() => setCopiedId((cur) => (cur === taskId ? null : cur)), 2000)
     }

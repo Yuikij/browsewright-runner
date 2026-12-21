@@ -600,6 +600,27 @@ const migrations: DatabaseMigration[] = [
       }
     },
   },
+  {
+    version: 19,
+    name: "add_task_links",
+    run(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS task_links (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          task_id TEXT NOT NULL,
+          task_run_id TEXT,
+          label TEXT,
+          created_at TEXT NOT NULL,
+          triggered_at TEXT,
+          FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+          FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_links_task_id ON task_links(task_id);
+        CREATE INDEX IF NOT EXISTS idx_task_links_project_id ON task_links(project_id);
+      `)
+    },
+  },
 ]
 
 const hasTable = (db: DatabaseSync, tableName: string) => {

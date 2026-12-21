@@ -11,6 +11,7 @@ import { RunService } from "./services/run.service.js"
 import { RunStateService } from "./services/run-state.service.js"
 import { TaskRunService } from "./services/task-run.service.js"
 import { TaskCollectionService } from "./services/task-collection.service.js"
+import { TaskLinkService } from "./services/task-link.service.js"
 import { RecorderService } from "./services/recorder.service.js"
 import { AuthLoginSandboxService } from "./services/auth-login-sandbox.service.js"
 import { captureStorageStateFromCdp } from "./services/cdp-import.js"
@@ -63,6 +64,7 @@ class PersistentStore {
   private readonly runService = new RunService(this.db, this.suiteService, this.visionService, this.tasks, this.runStateService)
   private readonly taskRunService = new TaskRunService(this.db, this.tasks, this.runService)
   private readonly taskCollectionService = new TaskCollectionService(this.db, this.taskRunService)
+  private readonly taskLinkService = new TaskLinkService(this.db, this.taskRunService)
   private readonly recorderService = new RecorderService(
     this.db,
     (req) => this.runService.startVerification(req),
@@ -556,6 +558,12 @@ class PersistentStore {
   reorderTaskCollectionRows(projectId: string, collectionId: string, rowIds: string[]) { return this.taskCollectionService.reorderRows(projectId, collectionId, rowIds) }
   runTaskCollection(projectId: string, collectionId: string, input?: RunTaskCollectionRequest) { return this.taskCollectionService.runCollection(projectId, collectionId, input) }
   stopTaskCollectionRun(projectId: string, collectionId: string) { return this.taskCollectionService.stopCollectionRun(projectId, collectionId) }
+
+  // -- TaskLinks --
+  createTaskLink(taskId: string, opts?: { projectId?: string; label?: string }) { return this.taskLinkService.createLink(taskId, opts) }
+  getTaskLinkDetail(linkId: string, projectId?: string) { return this.taskLinkService.getLinkDetail(linkId, projectId) }
+  openTaskLink(linkId: string) { return this.taskLinkService.openLink(linkId) }
+  rerunTaskLink(linkId: string) { return this.taskLinkService.rerunLink(linkId) }
 }
 
 export const store = new PersistentStore()

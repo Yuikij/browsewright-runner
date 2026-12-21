@@ -7,6 +7,7 @@ import { runsRoutes } from "./routes/runs.js"
 import { outboxRoutes } from "./routes/outbox.js"
 import { tasksRoutes } from "./routes/tasks.js"
 import { taskCollectionsRoutes } from "./routes/taskCollections.js"
+import { taskLinksRoutes } from "./routes/taskLinks.js"
 import { testCasesRoutes } from "./routes/testCases.js"
 import { caseApiRoutes } from "./routes/caseApi.js"
 import { projectsRoutes } from "./routes/projects.js"
@@ -300,6 +301,7 @@ await app.register(async (api) => {
   await api.register(caseApiRoutes)
   await api.register(tasksRoutes)
   await api.register(taskCollectionsRoutes)
+  await api.register(taskLinksRoutes)
   await api.register(runsRoutes)
   await api.register(outboxRoutes)
   await api.register(settingsRoutes)

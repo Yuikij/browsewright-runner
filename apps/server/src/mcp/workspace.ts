@@ -194,6 +194,14 @@ const schema = {
       timeoutSec: z.number().int().min(1).max(600).optional(),
     })
     .strict(),
+  bw_link: z
+    .object({
+      action: z.enum(["create", "get"]),
+      taskId: id.optional(),
+      label: z.string().max(200).optional(),
+      id: id.optional(),
+    })
+    .strict(),
 }
 
 const descriptions: Record<keyof typeof schema, string> = {
@@ -210,6 +218,7 @@ const descriptions: Record<keyof typeof schema, string> = {
   bw_schedule: "Create, preview, pause, resume, reschedule or delete schedules for automations.",
   bw_config: "Manage workspace auth_profiles (1:1 with URL; list/upsert/delete metadata or import_cdp from a local Chrome CDP port without exposing cookies), vision capability settings, and script releases (publish/rollback).",
   bw_collection: "Manage task collections (table views where 1 row = 1 optional Task with collection-owned custom string columns and live built-in execution columns). External Agents can sync Excel/sheets via list/get/save/delete/upsert_rows/delete_row/reorder/run/stop.",
+  bw_link: "Create or inspect unique per-instance runnable share links (/r/lnk_...). Each create returns a brand-new URL; opening it the first time auto-runs the task once and permanently locks that run's result/video to the link (ideal for filling Excel test sheets). Use action='get' with id to inspect its bound run status.",
 }
 
 const readOnlyTools = new Set(["bw_status", "bw_sdk", "bw_list", "bw_get", "bw_runs", "bw_diagnose"])
@@ -497,6 +506,17 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
           return (await api(itemPath + "/stop", "POST", {})) as Record<string, unknown>
         }
         throw new Error("Unsupported collection action")
+      }
+      case "bw_link": {
+        const input = schema.bw_link.parse(args)
+        if (input.action === "create") {
+          if (!input.taskId) throw new Error("bw_link create requires taskId")
+          return (await api(project + "/tasks/" + encodeURIComponent(input.taskId) + "/links", "POST", {
+            label: input.label,
+          })) as Record<string, unknown>
+        }
+        if (!input.id) throw new Error("bw_link get requires id (lnk_...)")
+        return (await api(project + "/task-links/" + encodeURIComponent(input.id))) as Record<string, unknown>
       }
       default:
         throw new Error("Unknown workspace tool: " + name)
