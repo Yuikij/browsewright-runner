@@ -92,6 +92,8 @@ export const getRequestUser = (request: FastifyRequest): AuthUser | null =>
 
 export const getRequestLlmOwnerKey = (request: FastifyRequest) => llmOwnerForUser(getRequestUser(request))
 
+const isMcpRoute = (route?: string) => route === "/mcp" || route === "/projects/:projectId/mcp"
+
 const isPublicApi = (url: string) =>
   url === "/api/auth/session" ||
   url === "/api/auth/login" ||
@@ -115,6 +117,13 @@ export const registerAuthHook = (
       if (!grant) return reply.code(401).send({ message: "Expired or revoked grant" })
       const route = request.routeOptions.url
       const project = (request.params as { projectId?: string }).projectId
+      if (isMcpRoute(route)) {
+        if (project && project !== grant.projectId) {
+          return reply.code(403).send({ message: "Outside agent grant" })
+        }
+        agents.set(request, grant)
+        return
+      }
       if (grant.scope === "published") {
         if (
           (request.method === "GET" && route === "/api/mcp/tools") ||
@@ -167,6 +176,7 @@ export const registerAuthHook = (
     const url = request.raw.url ?? ""
     if (
       request.routeOptions.url !== "/artifacts/*" &&
+      !isMcpRoute(request.routeOptions.url) &&
       (!url.startsWith("/api/") || isPublicApi(url.split("?")[0] ?? url))
     )
       return

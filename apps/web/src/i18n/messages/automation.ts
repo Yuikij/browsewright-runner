@@ -63,6 +63,12 @@ export const automation: I18nModule = {
     "shell.sec.automations.title": "自动化",
     "shell.sec.automations.desc": "查看运行状态和下次执行时间。点击最近一次的状态查看详情。",
     "home.connect": "连接 Agent",
+    "home.transportHttp": "HTTP 远程（推荐）",
+    "home.transportStdio": "本地 Stdio",
+    "home.connectHttpIntro":
+      "无需在客户端安装 CLI，直接将以下 Streamable HTTP MCP 配置粘贴进 Cursor / Claude Code / Antigravity 等客户端即可远程接入。",
+    "home.httpAuthHint":
+      "远程/团队服务器请设置 HOST=0.0.0.0 并在下方签发独立凭据（签发后会自动填入上方 Authorization 请求头）。开启登录鉴权后，未带有效凭据的 /mcp 请求将返回 401。",
     "home.connectIntro":
       "在安装了 Browsewright 命令行的执行机上，将以下配置加入支持 stdio 的 MCP 客户端。无需在这里填写模型密钥。",
     "home.mode": "接入方式",
@@ -171,6 +177,12 @@ export const automation: I18nModule = {
     "shell.sec.automations.title": "Automations",
     "shell.sec.automations.desc": "Check schedules and open the latest run to see what happened.",
     "home.connect": "Connect agent",
+    "home.transportHttp": "HTTP Remote (recommended)",
+    "home.transportStdio": "Local Stdio",
+    "home.connectHttpIntro":
+      "No local CLI needed — paste this Streamable HTTP MCP config into Cursor, Claude Code, Antigravity, or any MCP client.",
+    "home.httpAuthHint":
+      "For remote/team servers, set HOST=0.0.0.0 and issue a scoped credential below (it fills the Authorization header above automatically). When login is enabled, unauthenticated /mcp requests return 401.",
     "home.connectIntro":
       "Add this configuration to a stdio MCP client on the machine running the Browsewright CLI. No model key is required here.",
     "home.mode": "Access",

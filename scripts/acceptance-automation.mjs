@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite"
 const require = createRequire(new URL("../apps/server/package.json", import.meta.url))
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js")
 const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js")
+const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/client/streamableHttp.js")
 
 const probe = createServer().listen(0, "127.0.0.1")
 await once(probe, "listening")
@@ -505,6 +506,18 @@ try {
   }
   await call(wsClient, "bw_delete", { id: shareWf.id })
   console.log("PASS standalone /t/:taskId and unique per-instance /r/:linkId isolation via bw_link")
+  const httpWsClient = new Client({ name: "accept-http-ws", version: "1.0.0" })
+  await httpWsClient.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp?projectId=" + projectId)))
+  clients.push(httpWsClient)
+  const httpWsTools = (await httpWsClient.listTools()).tools.map((t) => t.name)
+  for (const expected of ["bw_status", "bw_collection", "bw_link", "bw_playwright", "demo_orders"]) {
+    assert(httpWsTools.includes(expected), "HTTP MCP workspace should expose " + expected)
+  }
+  const httpWsStatus = await call(httpWsClient, "bw_status")
+  assert.equal(httpWsStatus.mode, "workspace")
+  assert.equal(httpWsStatus.projectId, projectId)
+  await httpWsClient.close()
+  console.log("PASS unauthenticated local Streamable HTTP MCP (/mcp?projectId=...)")
   console.log("PASS 1-connection --project MCP full loop (bw_sdk/save/run/runs/schedule/config/release + demo_orders)")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)
@@ -685,6 +698,48 @@ try {
   )
   assert.equal((await call(businessClient, "demo_orders")).count, 1)
   console.log("PASS scoped business credential and pinned MCP invocation")
+
+  // Streamable HTTP MCP with auth enabled
+  assert.equal(
+    (await fetch(base + "/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status,
+    401,
+  )
+  assert.equal(
+    (
+      await fetch(base + "/projects/other/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + wsGrant.token },
+        body: "{}",
+      })
+    ).status,
+    403,
+  )
+  const authHttpWs = new Client({ name: "accept-auth-http-ws", version: "1.0.0" })
+  await authHttpWs.connect(
+    new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
+      requestInit: { headers: { Authorization: "Bearer " + wsGrant.token } },
+    }),
+  )
+  clients.push(authHttpWs)
+  const authHttpWsStatus = await call(authHttpWs, "bw_status")
+  assert.equal(authHttpWsStatus.mode, "workspace")
+  assert.equal(authHttpWsStatus.projectId, projectId)
+  await authHttpWs.close()
+
+  const authHttpBiz = new Client({ name: "accept-auth-http-biz", version: "1.0.0" })
+  await authHttpBiz.connect(
+    new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
+      requestInit: { headers: { Authorization: "Bearer " + business.token } },
+    }),
+  )
+  clients.push(authHttpBiz)
+  assert.deepEqual(
+    (await authHttpBiz.listTools()).tools.map((t) => t.name),
+    ["demo_orders"],
+  )
+  assert.equal((await call(authHttpBiz, "demo_orders")).count, 1)
+  await authHttpBiz.close()
+  console.log("PASS authenticated Streamable HTTP MCP (/mcp): 401, cross-project 403, workspace and published scopes")
   env.BROWSEWRIGHT_AGENT_TOKEN = propose.token
   const writer = await connect("--propose", projectId)
   const proposed = await call(writer, "bw_propose", { caseId, summary: "Demo", code: "throw Error('not executed')" })

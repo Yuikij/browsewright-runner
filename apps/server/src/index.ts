@@ -8,6 +8,7 @@ import { outboxRoutes } from "./routes/outbox.js"
 import { tasksRoutes } from "./routes/tasks.js"
 import { taskCollectionsRoutes } from "./routes/taskCollections.js"
 import { taskLinksRoutes } from "./routes/taskLinks.js"
+import { mcpHttpRoutes } from "./routes/mcpHttp.js"
 import { testCasesRoutes } from "./routes/testCases.js"
 import { caseApiRoutes } from "./routes/caseApi.js"
 import { projectsRoutes } from "./routes/projects.js"
@@ -35,6 +36,9 @@ import { renderObservabilityMetrics } from "./observability.js"
 import { store } from "./store.js"
 
 const port = Number(process.env.PORT ?? 8787)
+const host = process.env.HOST?.trim() || "127.0.0.1"
+const internalHost = ["0.0.0.0", "::", "[::]", "127.0.0.1", "localhost"].includes(host) ? "127.0.0.1" : host
+const internalBaseUrl = `http://${internalHost}:${port}`
 const appOrigin = process.env.APP_ORIGIN ?? `http://localhost:${port}`
 const allowAnyCorsOrigin = process.env.NODE_ENV !== "production"
 const allowInsecureNoAuth = ["1", "true", "yes", "on"].includes((process.env.BROWSEWRIGHT_ALLOW_INSECURE_NO_AUTH ?? "").toLowerCase())
@@ -134,6 +138,7 @@ await app.register(cors, {
     callback(null, origin === appOrigin)
   },
   credentials: true,
+  exposedHeaders: ["Mcp-Session-Id"],
 })
 
 await app.register(websocket)
@@ -314,12 +319,14 @@ await app.register(async (api) => {
   await api.register(knowledgeRoutes)
 }, { prefix: "/api" })
 
+await mcpHttpRoutes(app, { internalBaseUrl })
+
 const indexHtmlPath = join(webDistDir, "index.html")
 const indexHtmlExists = await stat(indexHtmlPath).then(() => true).catch(() => false)
 
 app.setNotFoundHandler((request, reply) => {
   const url = request.raw.url ?? ""
-  const isApi = url.startsWith("/api/") || url === "/api"
+  const isApi = url.startsWith("/api/") || url === "/api" || url.startsWith("/mcp") || /^\/projects\/[^/]+\/mcp/.test(url)
   const isArtifact = url.startsWith("/artifacts/")
   const isOperational = url === "/health" || url === "/ready" || url === "/metrics" || url === "/api/health" || url === "/api/ready" || url === "/api/metrics"
   const isGet = request.method === "GET"
@@ -354,7 +361,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   })
 }
 
-app.listen({ port, host: "127.0.0.1" })
+app.listen({ port, host })
   .then((address) => {
     if (process.env.BROWSEWRIGHT_CLOUD_URL && process.env.BROWSEWRIGHT_DEVICE_TOKEN) {
       startCloudClient({

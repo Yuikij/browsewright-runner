@@ -7,7 +7,15 @@ interface Access {
   grants: { id: string; scope: string; expiresAt: string }[]
   events: { action: string; subject: string; actor: string; createdAt: string }[]
 }
-export function AgentAccess({ projectId, mode }: { projectId: string; mode: string }) {
+export function AgentAccess({
+  projectId,
+  mode,
+  onTokenChange,
+}: {
+  projectId: string
+  mode: string
+  onTokenChange?: (token: string | undefined) => void
+}) {
   const url = "/api/projects/" + encodeURIComponent(projectId) + "/access"
   const [access, setAccess] = useState<Access>()
   const [secret, setSecret] = useState<{ id: string; token: string }>()
@@ -25,10 +33,14 @@ export function AgentAccess({ projectId, mode }: { projectId: string; mode: stri
           body: JSON.stringify({ scope: mode }),
         })
         setSecret(result.data)
+        onTokenChange?.(result.data.token)
         setCopied(false)
       } else if (action === "revoke" && id) {
         await request(url + "/" + id, { method: "DELETE" })
-        if (secret?.id === id) setSecret(undefined)
+        if (secret?.id === id) {
+          setSecret(undefined)
+          onTokenChange?.(undefined)
+        }
       }
       setAccess((await request<Access>(url)).data)
     } catch (e) {
