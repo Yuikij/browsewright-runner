@@ -7,6 +7,7 @@ import type {
 } from "@browsewright/shared"
 import type { BrowsewrightDatabase } from "../db.js"
 import { fail } from "../db/delivery.js"
+import { appOrigin } from "./common.js"
 import { diagnose } from "./diagnosis.js"
 import type { ProjectService } from "./project.service.js"
 import type { RunService } from "./run.service.js"
@@ -58,6 +59,7 @@ export class AutomationService {
         steps: task.items,
         executionMode: task.executionMode,
         artifactPolicy: task.artifactPolicy,
+        shareUrl: `${appOrigin.replace(/\/+$/, "")}/t/${encodeURIComponent(task.id)}`,
         schedules,
         latestRun: latest
           ? {

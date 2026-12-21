@@ -103,3 +103,43 @@ export const translateArtifactKind = (kind: string) => {
 export const translateTestType = (type: string) => {
   return type === "functional" || type === "regression" || type === "smoke" ? t(`testType.${type}`) : type
 }
+
+export const buildTaskShareUrl = (taskId: string) => {
+  if (typeof window === "undefined") return `/t/${encodeURIComponent(taskId)}`
+  return `${window.location.origin}/t/${encodeURIComponent(taskId)}`
+}
+
+export const parseStandaloneTaskId = (pathname: string): string | null => {
+  const match = pathname.match(/^\/t\/([^/?#]+)\/?$/)
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
+}
+
+export const copyTextToClipboard = async (text: string): Promise<boolean> => {
+  if (typeof window === "undefined") return false
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Fallback below when clipboard API is unavailable (e.g., non-HTTPS LAN origin)
+  }
+  try {
+    const textarea = document.createElement("textarea")
+    textarea.value = text
+    textarea.style.position = "fixed"
+    textarea.style.left = "-9999px"
+    document.body.appendChild(textarea)
+    textarea.select()
+    const ok = document.execCommand("copy")
+    document.body.removeChild(textarea)
+    return ok
+  } catch {
+    return false
+  }
+}

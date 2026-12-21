@@ -5,6 +5,7 @@ import type { AuthProfile, TaskArtifactPolicy, TaskItem, TaskModeConfig, TestCas
 import { Button } from "../../components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
 import { Field, inputClassName } from "../../components/ui/field"
+import { buildTaskShareUrl, copyTextToClipboard } from "../../utils"
 import { t } from "../../../i18n/index.js"
 
 type TaskEditorProps = {
@@ -46,6 +47,16 @@ export function TaskEditor({
 }: TaskEditorProps) {
   const [bulkFrom, setBulkFrom] = useState<string>("__all__")
   const [bulkTo, setBulkTo] = useState<string>("__inherit__")
+  const [copiedLink, setCopiedLink] = useState(false)
+
+  const handleCopyShareUrl = async () => {
+    if (!savedTaskId) return
+    const ok = await copyTextToClipboard(buildTaskShareUrl(savedTaskId))
+    if (ok) {
+      setCopiedLink(true)
+      window.setTimeout(() => setCopiedLink(false), 2000)
+    }
+  }
 
   const applyBulkAuth = () => {
     const nextAuth: string | null | undefined =
@@ -374,6 +385,19 @@ export function TaskEditor({
           </div>
 
           <div className="flex items-center gap-3">
+            {savedTaskId ? (
+              <Button
+                variant="ghost"
+                type="button"
+                title={buildTaskShareUrl(savedTaskId)}
+                className="h-10 px-4 text-xs font-medium border border-border/60 hover:bg-secondary/60 rounded-xl flex items-center gap-1.5 cursor-pointer"
+                onClick={() => void handleCopyShareUrl()}
+              >
+                <span className="material-symbols-outlined text-base">{copiedLink ? "check" : "link"}</span>
+                {copiedLink ? t("tasks.copiedShareUrl") : t("tasks.copyShareUrl")}
+              </Button>
+            ) : null}
+
             {savedTaskId ? (
               <Button variant="secondary" className="h-10 px-5 font-semibold border border-border/60 hover:bg-secondary/80 rounded-xl" disabled={busy} onClick={() => startTaskRun(savedTaskId)}>
                 <span className="material-symbols-outlined text-base text-primary">play_arrow</span>

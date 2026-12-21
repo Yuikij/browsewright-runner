@@ -5,6 +5,8 @@ import { EmptyWorkspace } from "./app/EmptyWorkspace"
 import { request, type RequestError } from "./app/api"
 import { useWorkspaceController } from "./app/useWorkspaceController"
 import { WorkspaceShell } from "./app/WorkspaceShell"
+import { TaskStandaloneView } from "./app/TaskStandaloneView"
+import { parseStandaloneTaskId } from "./app/utils"
 import { Card, CardContent } from "./app/components/ui/card"
 import type { ReadyWorkspaceController } from "./app/useWorkspaceController"
 import { FormEvent, useEffect, useState } from "react"
@@ -20,6 +22,13 @@ export function App() {
   const [authSession, setAuthSession] = useState<AuthSession | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [pathname, setPathname] = useState(() => window.location.pathname)
+
+  useEffect(() => {
+    const sync = () => setPathname(window.location.pathname)
+    window.addEventListener("popstate", sync)
+    return () => window.removeEventListener("popstate", sync)
+  }, [])
 
   const loadAuthSession = async () => {
     setAuthLoading(true)
@@ -50,6 +59,11 @@ export function App() {
 
   if (authSession.authEnabled && !authSession.user) {
     return <LoginPage error={authError} onLoggedIn={setAuthSession} />
+  }
+
+  const standaloneTaskId = parseStandaloneTaskId(pathname)
+  if (standaloneTaskId) {
+    return <TaskStandaloneView taskId={standaloneTaskId} />
   }
 
   return <WorkspaceApp authSession={authSession} onLogout={logout} />

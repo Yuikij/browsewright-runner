@@ -1,9 +1,10 @@
-import type { KeyboardEvent } from "react"
+import { useState, type KeyboardEvent } from "react"
 import type { Task } from "@browsewright/shared"
 
 import { EmptyState } from "../../components/empty-state"
 import { Badge } from "../../components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
+import { buildTaskShareUrl, copyTextToClipboard } from "../../utils"
 import { describeTaskMode } from "./shared"
 import { t } from "../../../i18n/index.js"
 
@@ -16,6 +17,14 @@ type TasksListProps = {
 }
 
 export function TasksList({ selectedTaskId, tasks, onSelectTask, onRunTask, busy }: TasksListProps) {
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const handleCopy = async (taskId: string) => {
+    const ok = await copyTextToClipboard(buildTaskShareUrl(taskId))
+    if (ok) {
+      setCopiedId(taskId)
+      window.setTimeout(() => setCopiedId((cur) => (cur === taskId ? null : cur)), 2000)
+    }
+  }
   return (
     <Card className="h-fit">
       <CardHeader>
@@ -63,6 +72,20 @@ export function TasksList({ selectedTaskId, tasks, onSelectTask, onRunTask, busy
                         {task.lastStatus === "passed" ? t("tasks.statusPassed") : task.lastStatus === "failed" ? t("tasks.statusFailed") : t("tasks.statusRunning")}
                       </Badge>
                     ) : null}
+                    <button
+                      type="button"
+                      aria-label={t("tasks.copyShareUrl")}
+                      title={t("tasks.copyShareUrlHint")}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void handleCopy(task.id)
+                      }}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-border/60 bg-background/60 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-primary hover:bg-primary/10 hover:border-primary/30 transition-all duration-200 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-base">
+                        {copiedId === task.id ? "check" : "link"}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       aria-label={isRunning ? t("tasks.taskRunning") : t("tasks.runTaskNow")}

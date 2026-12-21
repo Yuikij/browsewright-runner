@@ -16,7 +16,7 @@ import { Badge } from "../../components/ui/badge"
 import { Button } from "../../components/ui/button"
 import { Card, CardContent } from "../../components/ui/card"
 import { inputClassName } from "../../components/ui/field"
-import { formatDateTime, formatDuration, resolveUrl, translateStatus } from "../../utils"
+import { buildTaskShareUrl, copyTextToClipboard, formatDateTime, formatDuration, resolveUrl, translateStatus } from "../../utils"
 import { t } from "../../../i18n/index.js"
 
 const ALL_BUILTINS: TaskCollectionBuiltinColumn[] = ["task", "status", "result", "evidence", "duration"]
@@ -87,6 +87,15 @@ export function TaskCollectionsView({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [expandedCells, setExpandedCells] = useState<Set<string>>(() => new Set())
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null)
+
+  const handleCopyTaskLink = async (taskId: string) => {
+    const ok = await copyTextToClipboard(buildTaskShareUrl(taskId))
+    if (ok) {
+      setCopiedTaskId(taskId)
+      window.setTimeout(() => setCopiedTaskId((cur) => (cur === taskId ? null : cur)), 2000)
+    }
+  }
 
   // Collection create/edit modal state
   const [showCollectionModal, setShowCollectionModal] = useState(false)
@@ -1011,6 +1020,18 @@ export function TaskCollectionsView({
                             })}
                             <td className="px-3 py-3 whitespace-nowrap text-right border-l border-border/30">
                               <div className="inline-flex items-center gap-1">
+                                {row.taskId ? (
+                                  <button
+                                    type="button"
+                                    title={t("tasks.copyShareUrlHint")}
+                                    onClick={() => void handleCopyTaskLink(row.taskId!)}
+                                    className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 cursor-pointer"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]">
+                                      {copiedTaskId === row.taskId ? "check" : "link"}
+                                    </span>
+                                  </button>
+                                ) : null}
                                 {row.taskId ? (
                                   <button
                                     type="button"

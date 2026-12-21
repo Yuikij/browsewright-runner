@@ -72,6 +72,8 @@ export interface AutomationDetail {
   steps?: AutomationStep[]
   executionMode?: TaskModeConfig
   artifactPolicy?: TaskArtifactPolicy
+  /** Standalone fullscreen runnable/result page URL (workflow only). */
+  shareUrl?: string
   /** Associated schedules and latest top-level run summary. */
   schedules: ScheduleTrigger[]
   latestRun?: {

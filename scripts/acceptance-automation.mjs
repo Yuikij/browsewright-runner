@@ -438,6 +438,38 @@ try {
   )
   await call(wsClient, "bw_delete", { id: noMediaWf.id })
   console.log("PASS artifactPolicy='none' skips video and trace artifacts")
+  const shareWf = await call(wsClient, "bw_save", {
+    kind: "workflow",
+    name: "standalone_share_check",
+    steps: [{ caseId }],
+    artifactPolicy: "none",
+  })
+  assert(
+    typeof shareWf.shareUrl === "string" && shareWf.shareUrl.endsWith("/t/" + shareWf.id),
+    "workflow AutomationDetail should include shareUrl ending with /t/:id",
+  )
+  const runnerRequire = createRequire(new URL("../packages/runner/package.json", import.meta.url))
+  const { chromium } = runnerRequire("playwright")
+  const shareBrowser = await chromium.launch()
+  try {
+    const sharePage = await shareBrowser.newPage({ locale: "zh-CN", viewport: { width: 1280, height: 800 } })
+    await sharePage.goto(shareWf.shareUrl)
+    await sharePage.getByRole("heading", { name: "standalone_share_check" }).waitFor({ timeout: 15000 })
+    assert.equal(await sharePage.locator("nav").count(), 0, "standalone view should not render workspace sidebar nav")
+    await sharePage.getByText("成功", { exact: true }).first().waitFor({ timeout: 30000 })
+    const firstRuns = await api("tasks/" + shareWf.id + "/runs")
+    assert.equal(firstRuns.length, 1, "opening never-run /t/:taskId should auto-run exactly once")
+    await sharePage.reload()
+    await sharePage.getByRole("heading", { name: "standalone_share_check" }).waitFor({ timeout: 15000 })
+    await sharePage.getByText("成功", { exact: true }).first().waitFor({ timeout: 10000 })
+    await delay(1200)
+    const secondRuns = await api("tasks/" + shareWf.id + "/runs")
+    assert.equal(secondRuns.length, 1, "reloading already-run /t/:taskId must NOT auto-run again")
+  } finally {
+    await shareBrowser.close()
+  }
+  await call(wsClient, "bw_delete", { id: shareWf.id })
+  console.log("PASS standalone /t/:taskId auto-runs once when never run, shows result without auto-rerun on reload")
   console.log("PASS 1-connection --project MCP full loop (bw_sdk/save/run/runs/schedule/config/release + demo_orders)")
   const list = await call(inspect, "bw_list")
   assert.equal(list.total, 1)
