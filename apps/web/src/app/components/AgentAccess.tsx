@@ -4,7 +4,7 @@ import { t } from "../../i18n"
 import { Button } from "./ui/button"
 import { formatDateTime } from "../utils"
 interface Access {
-  grants: { id: string; scope: string; expiresAt: string }[]
+  grants: { id: string; scope: string; expiresAt: string | null }[]
   events: { action: string; subject: string; actor: string; createdAt: string }[]
 }
 export function AgentAccess({
@@ -102,7 +102,7 @@ export function AgentAccess({
           <div>
             {t("home." + g.scope)} · {g.id.slice(0, 8)}
             <p>
-              {t("access.expires")} {formatDateTime(g.expiresAt)}
+              {g.expiresAt ? `${t("access.expires")} ${formatDateTime(g.expiresAt)}` : t("access.permanent")}
             </p>
           </div>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void update("revoke", g.id)}>

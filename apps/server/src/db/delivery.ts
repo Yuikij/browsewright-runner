@@ -246,17 +246,16 @@ export class Delivery {
   issue(project: string, scope: Scope, actor: string) {
     const id = randomUUID(),
       token = "bw_" + randomBytes(32).toString("base64url")
-    const expiresAt = new Date(Date.now() + 30 * 86400000).toISOString()
     this.sql
-      .prepare("INSERT INTO agent_grants VALUES (?,?,?,?,?,?,NULL)")
-      .run(id, project, digest(token), scope, now(), expiresAt)
+      .prepare("INSERT INTO agent_grants VALUES (?,?,?,?,?,NULL,NULL)")
+      .run(id, project, digest(token), scope, now())
     this.event(project, actor, "issue." + scope, id)
-    return { id, token, expiresAt }
+    return { id, token, expiresAt: null }
   }
   resolve(token: string): Grant | undefined {
     const row = this.sql
       .prepare(
-        "SELECT id,project_id AS projectId,scope FROM agent_grants WHERE digest=? AND revoked_at IS NULL AND expires_at>?",
+        "SELECT id,project_id AS projectId,scope FROM agent_grants WHERE digest=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)",
       )
       .get(digest(token), now())
     if (row) return { id: String(row.id), projectId: String(row.projectId), scope: row.scope as Scope }
@@ -265,7 +264,7 @@ export class Delivery {
     return {
       grants: this.sql
         .prepare(
-          "SELECT id,scope,expires_at AS expiresAt FROM agent_grants WHERE project_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at DESC",
+          "SELECT id,scope,expires_at AS expiresAt FROM agent_grants WHERE project_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC",
         )
         .all(project, now()),
       events: this.sql

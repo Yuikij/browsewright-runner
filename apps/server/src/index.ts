@@ -40,7 +40,6 @@ const host = process.env.HOST?.trim() || "127.0.0.1"
 const internalHost = ["0.0.0.0", "::", "[::]", "127.0.0.1", "localhost"].includes(host) ? "127.0.0.1" : host
 const internalBaseUrl = `http://${internalHost}:${port}`
 const appOrigin = process.env.APP_ORIGIN ?? `http://localhost:${port}`
-const allowAnyCorsOrigin = process.env.NODE_ENV !== "production"
 const allowInsecureNoAuth = ["1", "true", "yes", "on"].includes((process.env.BROWSEWRIGHT_ALLOW_INSECURE_NO_AUTH ?? "").toLowerCase())
 
 const isLocalOrigin = (origin: string) => {
@@ -125,18 +124,7 @@ const resolveArtifactFile = async (relativePath: string) => {
 }
 
 await app.register(cors, {
-  origin(origin, callback) {
-    if (!origin || allowAnyCorsOrigin) {
-      callback(null, true)
-      return
-    }
-    // 允许 Chrome 扩展（登录态采集插件）跨源调用：插件 popup 的 Origin 形如 chrome-extension://<id>。
-    if (origin.startsWith("chrome-extension://")) {
-      callback(null, true)
-      return
-    }
-    callback(null, origin === appOrigin)
-  },
+  origin: true,
   credentials: true,
   exposedHeaders: ["Mcp-Session-Id"],
 })

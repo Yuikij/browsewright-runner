@@ -621,6 +621,30 @@ const migrations: DatabaseMigration[] = [
       `)
     },
   },
+  {
+    version: 20,
+    name: "permanent_agent_grants",
+    run(db) {
+      db.exec(`
+        CREATE TABLE agent_grants_v20 (
+          id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          digest TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created_at TEXT NOT NULL,
+          expires_at TEXT, revoked_at TEXT
+        );
+      `)
+      db.prepare(`
+        INSERT INTO agent_grants_v20 (id, project_id, digest, scope, created_at, expires_at, revoked_at)
+        SELECT id, project_id, digest, scope, created_at,
+          CASE WHEN revoked_at IS NULL AND expires_at > ? THEN NULL ELSE expires_at END,
+          revoked_at
+        FROM agent_grants
+      `).run(new Date().toISOString())
+      db.exec(`
+        DROP TABLE agent_grants;
+        ALTER TABLE agent_grants_v20 RENAME TO agent_grants;
+      `)
+    },
+  },
 ]
 
 const hasTable = (db: DatabaseSync, tableName: string) => {

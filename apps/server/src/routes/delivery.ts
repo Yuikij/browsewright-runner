@@ -27,13 +27,6 @@ export async function deliveryRoutes(app: FastifyInstance) {
   app.addHook("preHandler", async (req, reply) => {
     if (!(await store.getProject((req.params as Route["Params"]).projectId))) fail(404, "Project not found")
     reply.header("cache-control", "private, no-store")
-    const origin = req.headers.origin
-    if (
-      origin &&
-      origin !== process.env.APP_ORIGIN &&
-      !/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin)
-    )
-      fail(403, "Origin not allowed")
   })
   app.get<Route>(base + "/access", async (req) => {
     owner(req)

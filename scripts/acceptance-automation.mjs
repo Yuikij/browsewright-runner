@@ -631,7 +631,16 @@ try {
   assert.equal((await api(releases)).versions.length, 3)
   console.log("PASS failed publish rejected, verified revisions, task and API pins, stale release and rollback")
   const grants = project + "/access"
-  const read = await api(grants, { scope: "inspect" })
+  const grantOrigin = "http://192.0.2.1:8787"
+  const grantResponse = await fetch(base + "/api/" + grants, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: grantOrigin },
+    body: JSON.stringify({ scope: "inspect" }),
+  })
+  assert.equal(grantResponse.status, 200)
+  assert.equal(grantResponse.headers.get("access-control-allow-origin"), grantOrigin)
+  const read = (await grantResponse.json()).data
+  assert.equal(read.expiresAt, null)
   const propose = await api(grants, { scope: "propose" })
   const op = await api(grants, { scope: "operate" })
   const business = await api(grants, { scope: "published" })
@@ -642,6 +651,8 @@ try {
   pDb.prepare("UPDATE schedule_triggers SET enabled=1,next_fire_at=? WHERE id=?").run(due, plan.id)
   const { Delivery } = await import("../apps/server/dist/db/delivery.js")
   const ledger = new Delivery(pDb)
+  pDb.prepare("UPDATE agent_grants SET created_at=? WHERE id=?").run(due, read.id)
+  assert.equal(ledger.resolve(read.token)?.id, read.id)
   const unknown = "2020-01-01T00:00:00.000Z"
   assert(ledger.claim(plan.id, unknown))
   assert(!ledger.claim(plan.id, unknown))
