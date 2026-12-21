@@ -1,8 +1,8 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { request } from "../api"
 import { t } from "../../i18n"
 import { Button } from "./ui/button"
-import { formatDateTime } from "../utils"
+import { copyTextToClipboard, formatDateTime } from "../utils"
 interface Access {
   grants: { id: string; scope: string; expiresAt: string | null }[]
   events: { action: string; subject: string; actor: string; createdAt: string }[]
@@ -21,6 +21,8 @@ export function AgentAccess({
   const [secret, setSecret] = useState<{ id: string; token: string }>()
   const [error, setError] = useState("")
   const [copied, setCopied] = useState(false)
+  const [manualCopy, setManualCopy] = useState(false)
+  const tokenInput = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   async function update(action?: "issue" | "revoke", id?: string) {
     if (busy) return
@@ -35,6 +37,7 @@ export function AgentAccess({
         setSecret(result.data)
         onTokenChange?.(result.data.token)
         setCopied(false)
+        setManualCopy(false)
       } else if (action === "revoke" && id) {
         await request(url + "/" + id, { method: "DELETE" })
         if (secret?.id === id) {
@@ -74,9 +77,10 @@ export function AgentAccess({
             {t("access.once")} · {secret.id.slice(0, 8)}
           </p>
           <input
+            ref={tokenInput}
             className="w-full rounded bg-muted px-2 py-1 font-mono text-xs"
             aria-label="BROWSEWRIGHT_AGENT_TOKEN"
-            type="password"
+            type={manualCopy ? "text" : "password"}
             readOnly
             value={secret.token}
             onFocus={(e) => e.target.select()}
@@ -85,11 +89,14 @@ export function AgentAccess({
             size="sm"
             className="mt-2"
             onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(secret.token)
-                setCopied(true)
-              } catch {
-                setError(t("home.copy.manual"))
+              setError("")
+              const ok = await copyTextToClipboard(secret.token)
+              setCopied(ok)
+              setManualCopy(!ok)
+              if (!ok) {
+                tokenInput.current?.focus()
+                tokenInput.current?.select()
+                setError(t("access.copy.manual"))
               }
             }}
           >

@@ -3,6 +3,7 @@ import { AgentAccess } from "./AgentAccess"
 import { Check, Copy, Plug, X } from "lucide-react"
 import { t } from "../../i18n"
 import { Button } from "./ui/button"
+import { copyTextToClipboard } from "../utils"
 
 export function AgentSetup({ projectId }: { projectId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -120,12 +121,7 @@ export function AgentSetup({ projectId }: { projectId?: string }) {
         <Button
           size="sm"
           onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(activeConfig)
-              setCopy("done")
-            } catch {
-              setCopy("manual")
-            }
+            setCopy((await copyTextToClipboard(activeConfig)) ? "done" : "manual")
           }}
         >
           {copy === "done" ? <Check size={14} /> : <Copy size={14} />}

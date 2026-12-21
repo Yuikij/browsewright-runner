@@ -153,17 +153,25 @@ export const copyTextToClipboard = async (text: string): Promise<boolean> => {
   } catch {
     // Fallback below when clipboard API is unavailable (e.g., non-HTTPS LAN origin)
   }
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const container = previousFocus?.closest("dialog[open]") ?? document.querySelector("dialog[open]") ?? document.body
+  const textarea = document.createElement("textarea")
+  textarea.value = text
+  textarea.readOnly = true
+  textarea.tabIndex = -1
+  textarea.style.position = "fixed"
+  textarea.style.left = "-9999px"
   try {
-    const textarea = document.createElement("textarea")
-    textarea.value = text
-    textarea.style.position = "fixed"
-    textarea.style.left = "-9999px"
-    document.body.appendChild(textarea)
+    // A modal dialog makes elements outside it inert, so select the text inside the dialog.
+    container.appendChild(textarea)
+    textarea.focus({ preventScroll: true })
     textarea.select()
-    const ok = document.execCommand("copy")
-    document.body.removeChild(textarea)
-    return ok
+    textarea.setSelectionRange(0, text.length)
+    return document.execCommand("copy")
   } catch {
     return false
+  } finally {
+    textarea.remove()
+    previousFocus?.focus({ preventScroll: true })
   }
 }
