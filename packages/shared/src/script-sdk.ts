@@ -16,6 +16,7 @@ interface BwOcrResult {
   value: string | number
   source: string
   elapsedMs: number
+  score?: number
 }
 interface BwVisionAnalyzeOptions {
   prompt: string
@@ -39,7 +40,7 @@ declare const bw: {
   input(options?: { from?: string; description?: string }): Promise<any>
   /** Save long-form report artifacts accessible via /artifacts/{runId}/{name}. */
   report: { html(title: string, html: string): Promise<string>; text(name: string, content: string): Promise<string> }
-  /** Optional pluggable Vision capability (disabled / tesseract / openai-compatible). */
+  /** Optional pluggable Vision capability (disabled / tesseract / http-ocr / openai-compatible). */
   vision: {
     ocr(options: BwOcrOptions): Promise<BwOcrResult>
     analyze(options: BwVisionAnalyzeOptions): Promise<string>

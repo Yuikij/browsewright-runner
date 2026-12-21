@@ -377,7 +377,11 @@ export class RunService {
             const result = await validateAuthState({
               storageStateJson: activeAuthProfile.storageStateJson,
               validationScriptCode: activeAuthProfile.validationScript,
-              testBaseUrl: run.testBaseUrl || "/",
+              testBaseUrl:
+                activeAuthProfile.postLoginUrlOverride ??
+                activeAuthProfile.postLoginUrlAuto ??
+                activeAuthProfile.url ??
+                (run.testBaseUrl || "/"),
               headless: process.env.HEADLESS !== "false",
             })
             isValid = result.valid
@@ -472,6 +476,7 @@ export class RunService {
           requestHumanInput: handleHumanInput,
           analyzeImage: (analysisRequest) => this.visionService.analyzeImage(analysisRequest),
           tesseractBin: this.visionService.getEffectiveTesseractBin(),
+          localOcr: this.visionService.getEffectiveLocalOcrConfig(),
           stepIndex: newStepIndex,
           startedLog: `[前置用例 ${dependency.testCase.caseCode}] 开始执行。`,
           completedLog: `[前置用例 ${dependency.testCase.caseCode}] 执行完成。`,
@@ -503,6 +508,7 @@ export class RunService {
         requestHumanInput: handleHumanInput,
         analyzeImage: (analysisRequest) => this.visionService.analyzeImage(analysisRequest),
         tesseractBin: this.visionService.getEffectiveTesseractBin(),
+        localOcr: this.visionService.getEffectiveLocalOcrConfig(),
         stepIndex: targetStepIndex,
         startedLog: "[目标脚本] 开始执行生成后的 Playwright 脚本。",
         completedLog: "[目标脚本] Playwright 脚本执行完成。",
@@ -519,14 +525,24 @@ export class RunService {
       })
 
       if (session) {
-        const matchedProfile = this.db.listAuthProfiles(project.id).find((p) => p.sourceCaseId === run.testCaseId)
-        if (matchedProfile) {
+        const matchedProfiles = this.db.listAuthProfiles(project.id).filter((p) => p.sourceCaseId === run.testCaseId)
+        if (matchedProfiles.length > 0) {
           const state = await session.context.storageState().catch(() => undefined)
           if (state) {
+            const stateJson = JSON.stringify(state)
             const rawUrl = session.page.url()
             const postLoginUrl = rawUrl && rawUrl !== "about:blank" ? rawUrl : null
-            this.db.upsertAuthProfileState(matchedProfile.id, JSON.stringify(state), postLoginUrl)
-            run.logs.push(`[${new Date().toLocaleTimeString()}] 已将当前登录态保存至鉴权配置 ${matchedProfile.name}${postLoginUrl ? `（postLoginUrl=${postLoginUrl}）` : ""}`)
+            const { mkdir, writeFile } = await import("node:fs/promises")
+            const { join } = await import("node:path")
+            for (const matchedProfile of matchedProfiles) {
+              this.db.upsertAuthProfileState(matchedProfile.id, stateJson, postLoginUrl)
+              if (matchedProfile.usePersistentProfile !== false) {
+                const profileDir = resolvePersistentProfileDir(matchedProfile.id)
+                await mkdir(profileDir, { recursive: true })
+                await writeFile(join(profileDir, ".reseed-storage-state"), now(), "utf8").catch(() => undefined)
+              }
+              run.logs.push(`[${new Date().toLocaleTimeString()}] 已将当前登录态保存至鉴权配置 ${matchedProfile.name}${postLoginUrl ? `（postLoginUrl=${postLoginUrl}）` : ""}`)
+            }
             await onUpdate()
           }
         }

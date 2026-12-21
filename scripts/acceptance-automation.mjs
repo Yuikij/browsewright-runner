@@ -160,6 +160,61 @@ try {
   assert(!JSON.stringify(capsSaved).includes("sk-test-secret-123"))
   assert.equal((await api("ready")).visionProvider, "openai-compatible")
   assert.equal((await call(inspect, "bw_status")).visionProvider, "openai-compatible")
+  // Verify local HTTP OCR provider end-to-end with a mock server
+  const http = await import("node:http")
+  const mockOcr = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ ok: true, engine: "mock-ppocr" }))
+      return
+    }
+    if (req.method === "POST" && req.url === "/ocr") {
+      let body = ""
+      req.on("data", (c) => { body += c })
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end(JSON.stringify({ text: "128", score: 0.99, engine: "mock-ppocr" }))
+      })
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  await new Promise((resolve) => mockOcr.listen(0, "127.0.0.1", resolve))
+  const mockOcrPort = mockOcr.address().port
+  const mockOcrUrl = `http://127.0.0.1:${mockOcrPort}`
+  try {
+    const httpOcrSaved = await putCaps({ provider: "http-ocr", ocrUrl: mockOcrUrl })
+    assert.equal(httpOcrSaved.vision.provider, "http-ocr")
+    assert.equal(httpOcrSaved.vision.ocrUrl, mockOcrUrl)
+    const readyHttpOcr = await api("ready")
+    assert.equal(readyHttpOcr.visionProvider, "http-ocr")
+    assert.equal(readyHttpOcr.localOcrConfigured, true)
+    const testRes = await api("settings/vision/test", {})
+    assert.equal(testRes.ok, true)
+    assert.equal(testRes.provider, "http-ocr")
+    const { createLocalOcr } = await import("../packages/runner/dist/local-ocr.js")
+    const fakePng = Buffer.alloc(24)
+    fakePng.writeUInt32BE(100, 16)
+    fakePng.writeUInt32BE(40, 20)
+    const fakePage = {
+      locator: () => ({
+        waitFor: async () => undefined,
+        boundingBox: async () => ({ x: 0, y: 0, width: 100, height: 40 }),
+        screenshot: async () => fakePng,
+      }),
+    }
+    const ocrResult = await createLocalOcr(fakePage, undefined, { kind: "http-ocr", url: mockOcrUrl })({
+      selector: "#captcha",
+      format: "integer",
+    })
+    assert.equal(ocrResult.value, 128)
+    assert.equal(ocrResult.source, "mock-ppocr")
+    assert.equal(ocrResult.score, 0.99)
+    console.log("PASS local HTTP OCR provider settings, /ready, /test, and createLocalOcr")
+  } finally {
+    await new Promise((resolve) => mockOcr.close(resolve))
+  }
   await putCaps({ provider: "disabled", apiKey: "" })
   assert.equal((await call(inspect, "bw_status")).visionProvider, "disabled")
   console.log("PASS capabilities settings persist, redact apiKey, and surface visionProvider in ready/bw_status")

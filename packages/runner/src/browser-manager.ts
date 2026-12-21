@@ -387,10 +387,37 @@ export const applyStorageStateToPersistentContext = async (
   const shouldForceReseed = await access(reseedMarker).then(() => true, () => false)
   if (shouldForceReseed) {
     try {
-      const parsed = JSON.parse(storageStateJson) as { cookies?: Parameters<BrowserContext["addCookies"]>[0] }
-      if (Array.isArray(parsed.cookies) && parsed.cookies.length > 0) {
-        await context.addCookies(parsed.cookies)
-        return `已从最新导入的登录态强制更新持久 profile（${parsed.cookies.length} 个 Cookie）`
+      const parsed = JSON.parse(storageStateJson) as {
+        cookies?: Parameters<BrowserContext["addCookies"]>[0]
+        origins?: Array<{ origin: string; localStorage?: Array<{ name: string; value: string }> }>
+      }
+      const cookieCount = Array.isArray(parsed.cookies) ? parsed.cookies.length : 0
+      if (cookieCount > 0) {
+        await context.addCookies(parsed.cookies!)
+      }
+      let originCount = 0
+      for (const origin of parsed.origins ?? []) {
+        if (!origin?.origin || !Array.isArray(origin.localStorage) || origin.localStorage.length === 0) continue
+        originCount += 1
+        await context.addInitScript(
+          ({ origin: target, items }: { origin: string; items: Array<{ name: string; value: string }> }) => {
+            if (location.origin !== target) return
+            const flag = `__bw_reseeded_${target}`
+            try {
+              if (sessionStorage.getItem(flag)) return
+              for (const item of items) {
+                localStorage.setItem(item.name, item.value)
+              }
+              sessionStorage.setItem(flag, "1")
+            } catch {
+              // 忽略个别写入失败
+            }
+          },
+          { origin: origin.origin, items: origin.localStorage },
+        ).catch(() => undefined)
+      }
+      if (cookieCount > 0 || originCount > 0) {
+        return `已从最新导入的登录态强制更新持久 profile（${cookieCount} 个 Cookie，${originCount} 个 origin localStorage）`
       }
     } finally {
       await unlink(reseedMarker).catch(() => undefined)

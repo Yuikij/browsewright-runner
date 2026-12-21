@@ -16,9 +16,12 @@ const copy = () =>
         provider: "Provider",
         disabled: "Disabled (no remote calls)",
         tesseract: "Local Tesseract OCR",
+        httpOcr: "Local HTTP OCR (PP-OCR)",
         openai: "OpenAI-compatible Vision API (Ollama / VLM)",
         tesseractBin: "Tesseract binary path (absolute)",
         tesseractHint: "Leave empty to fall back to BROWSEWRIGHT_TESSERACT_BIN environment variable.",
+        ocrUrl: "Local HTTP OCR URL",
+        ocrUrlHint: "Leave empty to fall back to BROWSEWRIGHT_OCR_URL environment variable (e.g. http://127.0.0.1:9898).",
         baseUrl: "Base URL",
         baseUrlHint: "Ollama example: http://127.0.0.1:11434/v1",
         model: "Model",
@@ -38,9 +41,12 @@ const copy = () =>
         provider: "提供方",
         disabled: "关闭（零远程调用）",
         tesseract: "本机 Tesseract OCR",
+        httpOcr: "本地 HTTP OCR 服务（PP-OCR）",
         openai: "OpenAI 兼容视觉接口（Ollama / VLM）",
         tesseractBin: "Tesseract 可执行文件绝对路径",
         tesseractHint: "留空时回退读取环境变量 BROWSEWRIGHT_TESSERACT_BIN。",
+        ocrUrl: "本地 HTTP OCR 服务地址",
+        ocrUrlHint: "留空时回退读取环境变量 BROWSEWRIGHT_OCR_URL（如 http://127.0.0.1:9898）。",
         baseUrl: "接口 Base URL",
         baseUrlHint: "本机 Ollama 示例：http://127.0.0.1:11434/v1",
         model: "模型名称",
@@ -59,6 +65,7 @@ export function SettingsSection() {
   const c = copy()
   const [provider, setProvider] = useState<VisionProviderKind>("disabled")
   const [tesseractBin, setTesseractBin] = useState("")
+  const [ocrUrl, setOcrUrl] = useState("")
   const [baseUrl, setBaseUrl] = useState("")
   const [model, setModel] = useState("")
   const [apiKey, setApiKey] = useState("")
@@ -74,6 +81,7 @@ export function SettingsSection() {
   const applyConfig = (data: CapabilitiesConfig) => {
     setProvider(data.vision.provider)
     setTesseractBin(data.vision.tesseractBin ?? "")
+    setOcrUrl(data.vision.ocrUrl ?? "")
     setBaseUrl(data.vision.baseUrl ?? "")
     setModel(data.vision.model ?? "")
     setApiKeyConfigured(Boolean(data.vision.apiKeyConfigured))
@@ -106,6 +114,7 @@ export function SettingsSection() {
       const visionPayload: CapabilitiesConfig["vision"] = {
         provider,
         tesseractBin: tesseractBin.trim() || undefined,
+        ocrUrl: ocrUrl.trim() || undefined,
         baseUrl: baseUrl.trim() || undefined,
         model: model.trim() || undefined,
       }
@@ -166,10 +175,24 @@ export function SettingsSection() {
                 onChange={(e) => setProvider(e.target.value as VisionProviderKind)}
               >
                 <option value="disabled">{c.disabled}</option>
+                <option value="http-ocr">{c.httpOcr}</option>
                 <option value="tesseract">{c.tesseract}</option>
                 <option value="openai-compatible">{c.openai}</option>
               </select>
             </label>
+
+            {provider === "http-ocr" && (
+              <label className="block space-y-1.5">
+                <span className={labelClassName}>{c.ocrUrl}</span>
+                <input
+                  className={inputClassName}
+                  placeholder="http://127.0.0.1:9898"
+                  value={ocrUrl}
+                  onChange={(e) => setOcrUrl(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">{c.ocrUrlHint}</p>
+              </label>
+            )}
 
             {provider === "tesseract" && (
               <label className="block space-y-1.5">

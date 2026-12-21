@@ -145,6 +145,8 @@ export class ProjectService {
     const projectProfileIds = new Set(this.db.listAuthProfiles(input.projectId).map((profile) => profile.id))
     const prerequisiteAuthProfileIds = (input.prerequisiteAuthProfileIds ?? existing?.prerequisiteAuthProfileIds ?? [])
       .filter((profileId, index, list) => profileId !== id && projectProfileIds.has(profileId) && list.indexOf(profileId) === index)
+    const hasValidationScriptInput = input.validationScript !== undefined
+    const trimmedValidationScript = hasValidationScriptInput ? (input.validationScript?.trim() || undefined) : undefined
     return this.db.upsertAuthProfile({
       id,
       projectId: input.projectId,
@@ -154,8 +156,10 @@ export class ProjectService {
       needsStealth: input.needsStealth !== undefined ? Boolean(input.needsStealth) : (existing?.needsStealth ?? false),
       sourceCaseId,
       validationScriptId: input.validationScriptId !== undefined ? input.validationScriptId : existing?.validationScriptId,
-      validationScript: existing?.validationScript,
-      validationScriptGeneratedAt: existing?.validationScriptGeneratedAt,
+      validationScript: hasValidationScriptInput ? trimmedValidationScript : existing?.validationScript,
+      validationScriptGeneratedAt: hasValidationScriptInput
+        ? (trimmedValidationScript ? new Date().toISOString() : undefined)
+        : existing?.validationScriptGeneratedAt,
       storageStateJson: existing?.storageStateJson,
       lastRefreshedAt: existing?.lastRefreshedAt,
       postLoginUrlAuto: existing?.postLoginUrlAuto,

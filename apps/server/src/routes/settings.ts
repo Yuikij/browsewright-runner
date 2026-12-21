@@ -4,8 +4,9 @@ import { store } from "../store.js"
 
 const visionSchema = z
   .object({
-    provider: z.enum(["disabled", "tesseract", "openai-compatible"]),
+    provider: z.enum(["disabled", "tesseract", "http-ocr", "openai-compatible"]),
     tesseractBin: z.string().max(1024).optional(),
+    ocrUrl: z.string().max(1024).optional(),
     baseUrl: z.string().max(1024).optional(),
     model: z.string().max(256).optional(),
     apiKey: z.string().max(1024).optional(),
@@ -33,6 +34,17 @@ export async function settingsRoutes(app: FastifyInstance) {
     if (vision.provider === "tesseract" && vision.tesseractBin?.trim() && !vision.tesseractBin.trim().startsWith("/") && !/^[a-zA-Z]:[\\/]/.test(vision.tesseractBin.trim())) {
       reply.code(400).send({ message: "Tesseract binary path must be absolute" })
       return
+    }
+    if (vision.provider === "http-ocr" && vision.ocrUrl?.trim()) {
+      try {
+        const parsedUrl = new URL(vision.ocrUrl.trim())
+        if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+          throw new Error("protocol")
+        }
+      } catch {
+        reply.code(400).send({ message: "ocrUrl must be a valid http(s) URL" })
+        return
+      }
     }
     if (vision.provider === "openai-compatible" && vision.baseUrl?.trim()) {
       try {

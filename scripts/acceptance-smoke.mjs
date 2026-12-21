@@ -131,9 +131,10 @@ async function main() {
   console.log(`Summary: ${results.length - failed.length}/${results.length} passed`)
   if (failed.length > 0) {
     console.log(`Failed: ${failed.map((item) => item.name).join(", ")}`)
-    process.exit(1)
+    process.exitCode = 1
+    return
   }
-  process.exit(0)
+  process.exitCode = 0
 }
 
 main().catch((reason) => {

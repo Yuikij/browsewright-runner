@@ -212,6 +212,8 @@ export interface UpsertAuthProfileRequest {
   /** 可选登录用例（CDP / 手动登录采集时可留空）。 */
   sourceCaseId?: Identifier
   validationScriptId?: Identifier
+  /** 登录态失效校验脚本代码；传 null 或空字符串可清除。 */
+  validationScript?: string | null
   /** 持久 profile 模式（默认开）。缺省视为开。 */
   usePersistentProfile?: boolean
   /** 前置登录态（多选）：手动登录沙盒启动时先注入这些 profile 的 storageState。 */

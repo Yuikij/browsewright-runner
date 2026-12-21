@@ -50,8 +50,9 @@ const stepSchema = z.object({
 })
 
 const visionConfigSchema = z.object({
-  provider: z.enum(["disabled", "tesseract", "openai-compatible"]),
+  provider: z.enum(["disabled", "tesseract", "http-ocr", "openai-compatible"]),
   tesseractBin: z.string().optional(),
+  ocrUrl: z.string().optional(),
   baseUrl: z.string().optional(),
   model: z.string().optional(),
   apiKey: z.string().optional(),
@@ -167,6 +168,7 @@ const schema = {
       needsStealth: z.boolean().optional(),
       usePersistentProfile: z.boolean().optional(),
       sourceCaseId: z.string().optional(),
+      validationScript: z.string().nullable().optional(),
       vision: visionConfigSchema.optional(),
       automationId: id.optional(),
       expectedRevision: z.number().int().nonnegative().optional(),
@@ -384,6 +386,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
                 needsStealth: input.needsStealth,
                 usePersistentProfile: input.usePersistentProfile,
                 sourceCaseId: input.sourceCaseId,
+                validationScript: input.validationScript,
               }),
             }
           }

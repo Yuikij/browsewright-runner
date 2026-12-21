@@ -10,6 +10,7 @@ import type {
   TestCase,
 } from "@browsewright/shared"
 import type { LiveStreamController } from "./live-streamer.js"
+import type { LocalOcrConfig } from "./local-ocr.js"
 
 export interface CreateExecutionTemplateInput {
   runId: string
@@ -55,6 +56,8 @@ export interface ExecutePlaywrightRunInput {
   }) => Promise<string>
   /** Optional absolute path to local Tesseract binary (overrides BROWSEWRIGHT_TESSERACT_BIN). */
   tesseractBin?: string
+  /** Optional local OCR config (supports tesseract or http-ocr). Takes precedence over tesseractBin. */
+  localOcr?: LocalOcrConfig
   /** 运行时文本生成：暴露给生成脚本的 ai.generate。缺省时脚本调用会抛出明确错误。 */
   generateText?: (prompt: string, systemPrompt?: string) => Promise<string>
 }
@@ -127,6 +130,7 @@ export interface ExecuteScriptInSessionInput {
   requestHumanInput: ExecutePlaywrightRunInput["requestHumanInput"]
   analyzeImage: ExecutePlaywrightRunInput["analyzeImage"]
   tesseractBin?: string
+  localOcr?: LocalOcrConfig
   generateText?: ExecutePlaywrightRunInput["generateText"]
   stepIndex: number
   startedLog: string
