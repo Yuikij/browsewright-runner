@@ -188,5 +188,6 @@ export interface ValidateAuthStateInput {
   validationScriptCode: string
   testBaseUrl: string
   headless?: boolean
+  stealth?: boolean
   timeoutMs?: number
 }

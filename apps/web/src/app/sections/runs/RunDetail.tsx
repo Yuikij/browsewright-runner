@@ -23,6 +23,20 @@ const readAutoAdvancePreference = (): boolean => {
   }
 }
 
+const deriveLiveStatusText = (run: ExecutionRun | null): string | undefined => {
+  if (!run) return undefined
+  const activeStep = [...run.steps].reverse().find((step) => step.status === "running")
+  if (activeStep) {
+    return activeStep.log?.trim() || activeStep.title
+  }
+  for (let i = run.logs.length - 1; i >= 0; i--) {
+    const line = run.logs[i].replace(/^\[[^\]]+\]\s*/, "").trim()
+    if (!line || line.includes("\n") || line.startsWith("调试 ·")) continue
+    return line.slice(0, 160)
+  }
+  return undefined
+}
+
 type RunStepGroup = {
   parent: ExecutionStep
   children: ExecutionStep[]
@@ -315,6 +329,7 @@ export function RunDetail({
                 replayVideoUrl={executionReplayVideo}
                 onReplayEnded={currentTaskRuns.length > 1 ? handleReplayEnded : undefined}
                 liveViewport={executionActiveRun?.liveViewport}
+                liveStatusText={deriveLiveStatusText(executionActiveRun)}
                 className="w-full h-full flex flex-col bg-transparent border-0 shadow-none"
                 contentClassName="flex-1 min-h-[25rem] flex items-center justify-center p-0 bg-transparent"
                 imageClassName="max-h-[28rem] w-full object-contain"

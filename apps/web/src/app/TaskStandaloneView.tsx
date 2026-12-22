@@ -83,6 +83,20 @@ const formatOutputValue = (value: unknown): string => {
   }
 }
 
+const deriveLiveStatusText = (run: ExecutionRun | null): string | undefined => {
+  if (!run) return undefined
+  const activeStep = [...run.steps].reverse().find((step) => step.status === "running")
+  if (activeStep) {
+    return activeStep.log?.trim() || activeStep.title
+  }
+  for (let i = run.logs.length - 1; i >= 0; i--) {
+    const line = run.logs[i].replace(/^\[[^\]]+\]\s*/, "").trim()
+    if (!line || line.includes("\n") || line.startsWith("调试 ·")) continue
+    return line.slice(0, 160)
+  }
+  return undefined
+}
+
 export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: string; linkId?: string }) {
   const isLinkMode = Boolean(linkId)
   const [linkMeta, setLinkMeta] = useState<TaskLink | null>(null)
@@ -104,6 +118,7 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   const [humanInputValue, setHumanInputValue] = useState("")
   const [submittingHuman, setSubmittingHuman] = useState(false)
+  const [, setElapsedTick] = useState(0)
   const [autoAdvanceReplay, setAutoAdvanceReplay] = useState<boolean>(readAutoAdvancePreference)
 
   const toggleAutoAdvanceReplay = useCallback(() => {
@@ -284,6 +299,11 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
 
   // Subscribe to selected TaskRun stream while active
   const isTaskRunActive = Boolean(selectedTaskRun && TASK_RUN_ACTIVE.has(selectedTaskRun.status))
+  useEffect(() => {
+    if (!isTaskRunActive) return
+    const timer = window.setInterval(() => setElapsedTick((n) => n + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [isTaskRunActive])
   useEffect(() => {
     if (!selectedTaskRunId || !isTaskRunActive) return
     const es = new EventSource(resolveUrl(apiRoutes.taskRuns.stream(selectedTaskRunId)), { withCredentials: true })
@@ -724,6 +744,7 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
               replayVideoUrl={replayVideoUrl}
               onReplayEnded={childRuns.length > 1 ? handleReplayEnded : undefined}
               liveViewport={activeChildRun?.liveViewport}
+              liveStatusText={deriveLiveStatusText(activeChildRun)}
               emptyText={isTaskRunActive ? t("standalone.runningHint") : t("standalone.noVideoOrScreenshot")}
               className="w-full flex flex-col bg-transparent border-0 shadow-none"
               contentClassName="min-h-[26rem] lg:min-h-[calc(100vh-14rem)] flex items-center justify-center p-2 bg-black/5 dark:bg-black/20"

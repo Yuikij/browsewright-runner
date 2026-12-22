@@ -10,6 +10,7 @@ import {
   executeScriptInSession,
   failRunnerSession,
   finalizeRunnerSession,
+  markRunStep,
   validateAuthState,
   type RunnerSession,
 } from "@browsewright/runner"
@@ -362,8 +363,9 @@ export class RunService {
         // 任务链续用会话：上一用例已带着登录态结束，直接以其状态与页面为起点，跳过鉴权配置流程。
         targetStorageStateJson = chain.initialStorageStateJson
         landingUrl = chain.initialLandingUrl
-        run.logs.push(`[${new Date().toLocaleTimeString()}] 续用上一个用例的会话状态${landingUrl ? `，起始页面 ${landingUrl}` : ""}。`)
-        await onUpdate()
+        const message = `续用上一个用例的会话状态${landingUrl ? `，起始页面 ${landingUrl}` : ""}。`
+        run.logs.push(`[${new Date().toLocaleTimeString()}] ${message}`)
+        await markRunStep(run, 0, "running", onUpdate, `续用上一步会话状态${landingUrl ? `（${landingUrl}）` : ""}，准备启动浏览器…`)
       } else if (activeAuthProfile) {
         const usePersistent = activeAuthProfile.usePersistentProfile !== false
         if (usePersistent) {
@@ -373,7 +375,7 @@ export class RunService {
         if (activeAuthProfile.storageStateJson) {
           if (!usePersistent && activeAuthProfile.validationScript) {
             run.logs.push(`[${new Date().toLocaleTimeString()}] 执行鉴权验证脚本...`)
-            await onUpdate()
+            await markRunStep(run, 0, "running", onUpdate, `正在校验登录态「${activeAuthProfile.name}」是否有效…`)
             const result = await validateAuthState({
               storageStateJson: activeAuthProfile.storageStateJson,
               validationScriptCode: activeAuthProfile.validationScript,
@@ -382,7 +384,8 @@ export class RunService {
                 activeAuthProfile.postLoginUrlAuto ??
                 activeAuthProfile.url ??
                 (run.testBaseUrl || "/"),
-              headless: process.env.HEADLESS !== "false",
+              stealth: resolvedTarget.stealth,
+              headless: resolvedTarget.stealth ? false : true,
             })
             isValid = result.valid
             if (!isValid) {
@@ -399,8 +402,15 @@ export class RunService {
             throw new Error(`登录态「${activeAuthProfile.name}」尚无有效会话且未配置登录脚本，请先在登录态页面通过 Chrome (CDP) 或手动登录采集。`)
           }
           run.logs.push(`[${new Date().toLocaleTimeString()}] 鉴权状态失效或不存在，准备执行登录用例 ${activeAuthProfile.sourceCaseId} 刷新...`)
-          await onUpdate()
-          const finishedRefreshRun = await this.runSourceCaseForAuth(activeAuthProfile.id)
+          await markRunStep(run, 0, "running", onUpdate, `登录态「${activeAuthProfile.name}」已失效，正在自动执行登录用例刷新…`)
+          const finishedRefreshRun = await this.runSourceCaseForAuth(activeAuthProfile.id, (detail) => {
+            if (run.steps[0]) {
+              run.steps[0].status = "running"
+              run.steps[0].log = `正在刷新登录态「${activeAuthProfile.name}」：${detail}`
+              this.runStateService.saveRunSnapshot(run)
+              this.runStateService.notifyRun(run)
+            }
+          })
           if (finishedRefreshRun.status !== "passed") {
             throw new Error("刷新鉴权状态失败：登录用例执行未通过。")
           }
@@ -408,6 +418,7 @@ export class RunService {
           if (!updatedProfile?.storageStateJson) {
             throw new Error("刷新鉴权状态失败：登录用例执行后未能提取到有效的 storage state。")
           }
+          await markRunStep(run, 0, "running", onUpdate, `登录态「${activeAuthProfile.name}」刷新成功，准备启动浏览器…`)
           targetStorageStateJson = updatedProfile.storageStateJson
           landingUrl = resolvedTarget.explicitUrl ?? updatedProfile.postLoginUrlOverride ?? updatedProfile.postLoginUrlAuto ?? resolvedTarget.url
         } else {
@@ -421,6 +432,9 @@ export class RunService {
       // 反检测有头模式：步骤覆盖 > 生效登录态 needsStealth > 脚本 needsStealth > false。
       const effectiveStealth = resolvedTarget.stealth
 
+      if (run.steps[0]?.status === "queued") {
+        await markRunStep(run, 0, "running", onUpdate, "正在准备启动浏览器…")
+      }
       await this.beforeLaunchBrowser?.({
         authProfileId: activeAuthProfile?.id,
         userDataDir: targetUserDataDir,
@@ -805,7 +819,7 @@ export class RunService {
     return run
   }
 
-  public async runSourceCaseForAuth(profileId: string): Promise<ExecutionRun> {
+  public async runSourceCaseForAuth(profileId: string, onProgress?: (detail: string) => void): Promise<ExecutionRun> {
     const profile = this.db.getAuthProfile(profileId)
     if (!profile) throw new Error("Auth profile not found")
     if (!profile.sourceCaseId) throw new Error(`登录态「${profile.name}」未配置登录脚本用例。`)
@@ -821,6 +835,30 @@ export class RunService {
       url: profile.url?.trim() || undefined,
       authProfileId: null,
     }, release)
-    return this.runStateService.waitForRunCompletion(run.id)
+    if (!onProgress) {
+      return this.runStateService.waitForRunCompletion(run.id)
+    }
+    let lastDetail = ""
+    const unsubscribe = this.runStateService.subscribe(run.id, (snapshot) => {
+      const activeStep = [...snapshot.steps].reverse().find((step) => step.status === "running")
+      let detail = activeStep?.log?.trim() || activeStep?.title?.trim() || ""
+      if (!detail) {
+        for (let i = snapshot.logs.length - 1; i >= 0; i--) {
+          const line = snapshot.logs[i].replace(/^\[[^\]]+\]\s*/, "").trim()
+          if (!line || line.includes("\n") || line.startsWith("调试 ·")) continue
+          detail = line.slice(0, 140)
+          break
+        }
+      }
+      if (detail && detail !== lastDetail) {
+        lastDetail = detail
+        onProgress(detail)
+      }
+    })
+    try {
+      return await this.runStateService.waitForRunCompletion(run.id)
+    } finally {
+      unsubscribe()
+    }
   }
 }

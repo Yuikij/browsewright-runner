@@ -22,6 +22,8 @@ type BrowserFrameProps = {
   onRequestFullscreen?: () => void
   /** 当前回放视频播放结束时的回调（用于多步骤任务自动连播）。 */
   onReplayEnded?: () => void
+  /** 实时画面首帧到达前的状态说明文字。 */
+  liveStatusText?: string
 }
 
 export function BrowserFrame({
@@ -39,8 +41,10 @@ export function BrowserFrame({
   fullscreenExtras,
   onRequestFullscreen,
   onReplayEnded,
+  liveStatusText,
 }: BrowserFrameProps) {
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [hasLiveFrame, setHasLiveFrame] = useState(false)
   const inlineCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fullscreenCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fullscreenContainerRef = useRef<HTMLDivElement | null>(null)
@@ -76,6 +80,7 @@ export function BrowserFrame({
   }, [])
 
   useEffect(() => {
+    setHasLiveFrame(false)
     if (!liveViewport?.url || liveViewport.status === "unavailable") {
       return undefined
     }
@@ -97,6 +102,7 @@ export function BrowserFrame({
         if (!disposed) {
           lastFrameRef.current = image
           drawFrame(image)
+          setHasLiveFrame(true)
         }
         URL.revokeObjectURL(frameUrl)
       }
@@ -105,6 +111,7 @@ export function BrowserFrame({
 
     return () => {
       disposed = true
+      setHasLiveFrame(false)
       if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
         socket.close()
       }
@@ -173,6 +180,18 @@ export function BrowserFrame({
   const hasReplayVideo = Boolean(replayVideoUrl)
   const hasViewportImage = Boolean(viewport)
 
+  const livePlaceholder = (
+    <div className="flex flex-col items-center justify-center gap-3 px-6 py-10 text-center text-muted-foreground max-w-lg">
+      <span className="h-7 w-7 rounded-full border-2 border-primary/70 border-t-transparent animate-spin" />
+      <p className="text-sm font-medium text-foreground">
+        {liveViewport?.status === "connecting" ? t("frame.connectingLive") : t("frame.waitingFirstFrame")}
+      </p>
+      <p className="text-xs leading-relaxed text-muted-foreground break-words">
+        {liveStatusText || emptyText}
+      </p>
+    </div>
+  )
+
   const content = (
     <div className={`overflow-hidden rounded-2xl border border-border/80 bg-background/80 ${className}`}>
       <div className="flex items-center gap-2 border-b border-border/80 px-4 py-3">
@@ -193,10 +212,17 @@ export function BrowserFrame({
       </div>
       <div className={`flex items-center justify-center bg-slate-100/80 dark:bg-slate-950/60 p-4 ${contentClassName || "min-h-[18rem]"}`}>
         {hasLiveVideo ? (
-          <canvas
-            ref={inlineCanvasRef}
-            className={`rounded-xl border border-border transition-all duration-200 ${imageClassName || "max-h-[22rem] w-full object-contain"}`}
-          />
+          <>
+            <canvas
+              ref={inlineCanvasRef}
+              className={
+                hasLiveFrame
+                  ? `rounded-xl border border-border transition-all duration-200 ${imageClassName || "max-h-[22rem] w-full object-contain"}`
+                  : "hidden"
+              }
+            />
+            {!hasLiveFrame ? livePlaceholder : null}
+          </>
         ) : hasReplayVideo ? (
           isFullscreen ? null : (
             <video
@@ -265,10 +291,17 @@ export function BrowserFrame({
           </div>
         ) : null}
         {hasLiveVideo ? (
-          <canvas
-            ref={fullscreenCanvasRef}
-            className="max-h-full max-w-full object-contain rounded-xl border border-border/60"
-          />
+          <>
+            <canvas
+              ref={fullscreenCanvasRef}
+              className={
+                hasLiveFrame
+                  ? "max-h-full max-w-full object-contain rounded-xl border border-border/60"
+                  : "hidden"
+              }
+            />
+            {!hasLiveFrame ? livePlaceholder : null}
+          </>
         ) : hasReplayVideo ? (
           <video
             key={replayVideoUrl}

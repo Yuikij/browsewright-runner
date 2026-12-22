@@ -45,13 +45,14 @@ export const validateAuthState = async ({
   validationScriptCode,
   testBaseUrl,
   headless = true,
+  stealth: explicitStealth,
   timeoutMs = 30_000,
 }: ValidateAuthStateInput): Promise<{ valid: boolean; error?: string }> => {
   let browser: Browser | undefined
   try {
-    // 校验登录态也必须用与采集一致的指纹，否则会被风控页误判为"已登出"而触发重新登录。
-    const stealth = shouldStealthReplay(storageStateJson)
-    browser = await launchReplayBrowser({ stealth, headless })
+    // 校验登录态应与目标运行使用一致的反检测策略，避免内网 HTTP 站点无谓启动完整 Google Chrome。
+    const stealth = shouldStealthReplay(storageStateJson, explicitStealth)
+    browser = await launchReplayBrowser({ stealth, headless: stealth ? false : headless })
     const context = await browser.newContext({
       viewport: stealth ? null : { width: 1440, height: 960 },
       storageState: JSON.parse(storageStateJson),

@@ -204,6 +204,9 @@ export const createRunnerSession = async ({
   const phase = async (message: string) => {
     const line = `初始化 · ${message}`
     run.logs.push(`[${new Date().toLocaleTimeString()}] ${line}`)
+    if (run.steps[initStepIndex]) {
+      run.steps[initStepIndex].log = line
+    }
     console.log(`[runner ${run.id}] ${line}`)
     await onUpdate()
   }

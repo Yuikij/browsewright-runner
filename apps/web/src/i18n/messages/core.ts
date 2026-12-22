@@ -125,6 +125,8 @@ export const core: I18nModule = {
     "frame.fullscreen": "全屏查看",
     "frame.fullscreenTitle": "{title} (全屏视图)",
     "frame.exitFullscreen": "退出全屏 (Esc)",
+    "frame.connectingLive": "正在准备浏览器环境…",
+    "frame.waitingFirstFrame": "等待浏览器首帧画面…",
 
     "boundary.renderFailed": "当前页面组件渲染失败",
     "boundary.body": "错误已经写入仪表盘中的前端诊断面板。你可以切回总览查看详情，或刷新页面后重试。",
@@ -320,6 +322,8 @@ export const core: I18nModule = {
     "frame.fullscreen": "View fullscreen",
     "frame.fullscreenTitle": "{title} (fullscreen)",
     "frame.exitFullscreen": "Exit fullscreen (Esc)",
+    "frame.connectingLive": "Preparing browser session…",
+    "frame.waitingFirstFrame": "Waiting for first browser frame…",
 
     "boundary.renderFailed": "This page failed to render",
     "boundary.body": "The error has been recorded in the frontend diagnostics panel on the dashboard. Switch back to the overview for details, or reload the page and retry.",
