@@ -3,13 +3,13 @@ import type { LiveViewportEvent } from "./types.js"
 
 /**
  * 实时预览推流的帧率 / 画质，可用环境变量调小以降载：
- * - LIVE_SCREENCAST_EVERY_NTH：每 N 帧抓 1 帧（默认 2，1=满帧率最费 CPU）；
+ * - LIVE_SCREENCAST_EVERY_NTH：每 N 帧抓 1 帧（默认 1，可调大如 2/3 以降载）；
  * - LIVE_SCREENCAST_QUALITY：JPEG 质量 1-100（默认 55）。
  * 预览不需要满帧率，调大 everyNthFrame 能显著降低 renderer / 编码开销。
  */
 const screencastEveryNthFrame = (): number => {
   const raw = Number.parseInt(process.env.LIVE_SCREENCAST_EVERY_NTH ?? "", 10)
-  return Number.isFinite(raw) && raw >= 1 ? raw : 2
+  return Number.isFinite(raw) && raw >= 1 ? raw : 1
 }
 
 const screencastQuality = (): number => {

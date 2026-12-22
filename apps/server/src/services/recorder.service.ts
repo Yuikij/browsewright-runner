@@ -261,7 +261,7 @@ export class RecorderService {
       })
       throw error
     }
-    const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, recordVideo: { dir: join(artifactsDir, session.id), size: { width: 1440, height: 960 } } })
+    const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, recordVideo: { dir: join(artifactsDir, session.id), size: { width: 1280, height: 720 } } })
     const page = await context.newPage()
     this.activeRecorderBrowsers.set(session.id, browser)
     this.activeRecorderContexts.set(session.id, context)

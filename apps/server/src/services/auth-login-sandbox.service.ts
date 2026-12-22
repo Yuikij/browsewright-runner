@@ -73,7 +73,7 @@ const isBlankUrl = (url: string | undefined): boolean =>
 
 const screencastEveryNthFrame = (): number => {
   const raw = Number.parseInt(process.env.LIVE_SCREENCAST_EVERY_NTH ?? "", 10)
-  return Number.isFinite(raw) && raw >= 1 ? raw : 2
+  return Number.isFinite(raw) && raw >= 1 ? raw : 1
 }
 const screencastQuality = (): number => {
   const raw = Number.parseInt(process.env.LIVE_SCREENCAST_QUALITY ?? "", 10)

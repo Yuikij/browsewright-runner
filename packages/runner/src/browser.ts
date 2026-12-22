@@ -336,7 +336,7 @@ export const launchPersistentReplayContext = async (
   const contextOptions = {
     viewport: options.stealth ? null : size,
     ignoreHTTPSErrors: true,
-    ...(options.recordVideoDir ? { recordVideo: { dir: options.recordVideoDir, size } } : {}),
+    ...(options.recordVideoDir ? { recordVideo: { dir: options.recordVideoDir, size: { width: 1280, height: 720 } } } : {}),
   }
   if (!options.stealth) {
     try {

@@ -281,7 +281,7 @@ export const createRunnerSession = async ({
     await phase(`浏览器进程已启动（耗时 ${sinceStart()}），创建上下文…`)
     context = await browser.newContext({
       viewport: stealth ? null : { width: 1440, height: 960 },
-      ...(shouldRecordVideo ? { recordVideo: { dir: runDir, size: { width: 1440, height: 960 } } } : {}),
+      ...(shouldRecordVideo ? { recordVideo: { dir: runDir, size: { width: 1280, height: 720 } } } : {}),
       storageState: storageStateJson ? JSON.parse(storageStateJson) : undefined,
     })
   }
