@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react"
 import type { ExecutionRun, ExecutionStep, Task, TaskKind, TaskRun, TestCase } from "@browsewright/shared"
 
 import { BrowserFrame } from "../../components/browser-frame"
@@ -11,6 +12,16 @@ import { inputClassName } from "../../components/ui/field"
 import { formatDateTime, formatDuration, resolveUrl, translateStatus } from "../../utils"
 import { t } from "../../../i18n/index.js"
 import { RunArtifacts } from "./RunArtifacts"
+
+const AUTO_ADVANCE_STORAGE_KEY = "bw:replay:autoAdvance"
+
+const readAutoAdvancePreference = (): boolean => {
+  try {
+    return window.localStorage.getItem(AUTO_ADVANCE_STORAGE_KEY) !== "false"
+  } catch {
+    return true
+  }
+}
 
 type RunStepGroup = {
   parent: ExecutionStep
@@ -70,6 +81,33 @@ export function RunDetail({
   runCaseMap,
   taskMap,
 }: RunDetailProps) {
+  const [autoAdvanceReplay, setAutoAdvanceReplay] = useState<boolean>(readAutoAdvancePreference)
+
+  const toggleAutoAdvanceReplay = useCallback(() => {
+    setAutoAdvanceReplay((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, String(next))
+      } catch {
+        // Ignore storage write errors
+      }
+      return next
+    })
+  }, [])
+
+  const handleReplayEnded = useCallback(() => {
+    if (!autoAdvanceReplay || !executionActiveRun || currentTaskRuns.length <= 1) return
+    const currentIndex = currentTaskRuns.findIndex((run) => run.id === executionActiveRun.id)
+    if (currentIndex < 0) return
+    for (let i = currentIndex + 1; i < currentTaskRuns.length; i++) {
+      const candidate = currentTaskRuns[i]
+      if (candidate.artifacts.some((a) => a.kind === "video" && a.url)) {
+        onSelectRun(candidate)
+        return
+      }
+    }
+  }, [autoAdvanceReplay, executionActiveRun, currentTaskRuns, onSelectRun])
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col gap-4 border-b border-border/40 pb-4 md:flex-row md:items-center md:justify-between select-none">
@@ -130,9 +168,29 @@ export function RunDetail({
 
       <div className="grid gap-6 lg:grid-cols-[300px_1fr] items-start">
         <div className="flex flex-col border border-border bg-card/60 backdrop-blur-md rounded-2xl p-4 space-y-3 sticky top-4 max-h-[calc(100vh-14rem)] overflow-y-auto custom-scrollbar shadow-sm">
-          <div className="flex items-center justify-between pb-2 border-b border-border/40">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40">
             <span className="text-[10px] font-bold text-foreground tracking-wider uppercase">{t("runs.caseRunQueue")}</span>
-            <Badge tone="default">{t("runs.subRunCount", { count: currentTaskRuns.length })}</Badge>
+            <div className="flex items-center gap-1.5">
+              {currentTaskRuns.length > 1 ? (
+                <button
+                  type="button"
+                  aria-pressed={autoAdvanceReplay}
+                  title={t("standalone.autoAdvanceReplayHint")}
+                  onClick={toggleAutoAdvanceReplay}
+                  className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] transition cursor-pointer ${
+                    autoAdvanceReplay
+                      ? "border-primary/50 bg-primary/10 text-primary font-semibold"
+                      : "border-border/60 bg-secondary/20 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-xs leading-none">
+                    {autoAdvanceReplay ? "playlist_play" : "stop_circle"}
+                  </span>
+                  <span>{t("standalone.autoAdvanceReplay")}</span>
+                </button>
+              ) : null}
+              <Badge tone="default">{t("runs.subRunCount", { count: currentTaskRuns.length })}</Badge>
+            </div>
           </div>
 
           {currentTaskRuns.length === 0 ? (
@@ -255,6 +313,7 @@ export function RunDetail({
                 url={executionActiveRun?.testBaseUrl || activeTaskRun?.testBaseUrl || "--"}
                 viewport={executionActiveRun?.currentViewport}
                 replayVideoUrl={executionReplayVideo}
+                onReplayEnded={currentTaskRuns.length > 1 ? handleReplayEnded : undefined}
                 liveViewport={executionActiveRun?.liveViewport}
                 className="w-full h-full flex flex-col bg-transparent border-0 shadow-none"
                 contentClassName="flex-1 min-h-[25rem] flex items-center justify-center p-0 bg-transparent"

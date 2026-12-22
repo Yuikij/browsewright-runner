@@ -34,6 +34,15 @@ import { t } from "../i18n/index.js"
 
 const TASK_RUN_ACTIVE = new Set<TaskRun["status"]>(["queued", "running", "paused", "cancelling"])
 const RUN_ACTIVE = new Set<ExecutionRun["status"]>(["queued", "running", "paused", "cancelling", "awaiting_human"])
+const AUTO_ADVANCE_STORAGE_KEY = "bw:replay:autoAdvance"
+
+const readAutoAdvancePreference = (): boolean => {
+  try {
+    return window.localStorage.getItem(AUTO_ADVANCE_STORAGE_KEY) !== "false"
+  } catch {
+    return true
+  }
+}
 
 /** Guard against React StrictMode double-mount firing two auto-runs for the same never-run task. */
 const autoStartedTaskIds = new Set<string>()
@@ -95,6 +104,19 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   const [humanInputValue, setHumanInputValue] = useState("")
   const [submittingHuman, setSubmittingHuman] = useState(false)
+  const [autoAdvanceReplay, setAutoAdvanceReplay] = useState<boolean>(readAutoAdvancePreference)
+
+  const toggleAutoAdvanceReplay = useCallback(() => {
+    setAutoAdvanceReplay((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, String(next))
+      } catch {
+        // Ignore storage write errors
+      }
+      return next
+    })
+  }, [])
 
   const userPickedChildRef = useRef(false)
   const shareUrl = useMemo(() => {
@@ -317,7 +339,9 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
     setSelectedChildRunId((prev) => {
       if (prev && childRuns.some((c) => c.id === prev)) return prev
       const failed = childRuns.find((c) => c.status === "failed")
-      return failed?.id ?? childRuns[childRuns.length - 1].id
+      if (failed) return failed.id
+      const firstWithVideo = childRuns.find((c) => c.artifacts.some((a) => a.kind === "video" && a.url))
+      return firstWithVideo?.id ?? childRuns[0].id
     })
   }, [childRuns, isTaskRunActive, selectedTaskRun?.currentRunId])
 
@@ -325,6 +349,25 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
     () => childRuns.find((c) => c.id === selectedChildRunId) ?? childRuns[0] ?? null,
     [childRuns, selectedChildRunId],
   )
+
+  const activeChildIndex = useMemo(
+    () => (activeChildRun ? childRuns.findIndex((c) => c.id === activeChildRun.id) : -1),
+    [childRuns, activeChildRun],
+  )
+
+  const handleReplayEnded = useCallback(() => {
+    if (!autoAdvanceReplay || !activeChildRun || childRuns.length <= 1) return
+    const currentIndex = childRuns.findIndex((c) => c.id === activeChildRun.id)
+    if (currentIndex < 0) return
+    for (let i = currentIndex + 1; i < childRuns.length; i++) {
+      const candidate = childRuns[i]
+      if (candidate.artifacts.some((a) => a.kind === "video" && a.url)) {
+        userPickedChildRef.current = true
+        setSelectedChildRunId(candidate.id)
+        return
+      }
+    }
+  }, [autoAdvanceReplay, activeChildRun, childRuns])
 
   // Subscribe to active child ExecutionRun SSE for real-time steps, logs, liveViewport, and human handoff
   const isChildActive = Boolean(activeChildRun && RUN_ACTIVE.has(activeChildRun.status))
@@ -646,6 +689,22 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
                 </button>
               )
             })}
+            <button
+              type="button"
+              aria-pressed={autoAdvanceReplay}
+              title={t("standalone.autoAdvanceReplayHint")}
+              onClick={toggleAutoAdvanceReplay}
+              className={`ml-auto flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs transition cursor-pointer ${
+                autoAdvanceReplay
+                  ? "border-primary/50 bg-primary/10 text-primary font-semibold"
+                  : "border-border/60 bg-card hover:bg-secondary/40 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <span className="material-symbols-outlined text-sm leading-none">
+                {autoAdvanceReplay ? "playlist_play" : "stop_circle"}
+              </span>
+              <span>{t("standalone.autoAdvanceReplay")}</span>
+            </button>
           </div>
         ) : null}
 
@@ -655,10 +714,15 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
           <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-sm">
             <BrowserFrame
               noCard
-              title={activeChildRun ? (casesMap.get(activeChildRun.testCaseId)?.caseCode ?? task.name) : task.name}
+              title={
+                activeChildRun
+                  ? `${childRuns.length > 1 && activeChildIndex >= 0 ? `${activeChildIndex + 1}/${childRuns.length} · ` : ""}${casesMap.get(activeChildRun.testCaseId)?.caseCode ?? task.name}`
+                  : task.name
+              }
               url={activeChildRun?.testBaseUrl || selectedTaskRun?.testBaseUrl || "--"}
               viewport={displayViewport}
               replayVideoUrl={replayVideoUrl}
+              onReplayEnded={childRuns.length > 1 ? handleReplayEnded : undefined}
               liveViewport={activeChildRun?.liveViewport}
               emptyText={isTaskRunActive ? t("standalone.runningHint") : t("standalone.noVideoOrScreenshot")}
               className="w-full flex flex-col bg-transparent border-0 shadow-none"

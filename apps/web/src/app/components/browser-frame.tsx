@@ -20,6 +20,8 @@ type BrowserFrameProps = {
   fullscreenExtras?: React.ReactNode
   /** 提供后，头部全屏按钮改为调用该回调（由外层容器接管全屏，例如沙盒整体全屏）。 */
   onRequestFullscreen?: () => void
+  /** 当前回放视频播放结束时的回调（用于多步骤任务自动连播）。 */
+  onReplayEnded?: () => void
 }
 
 export function BrowserFrame({
@@ -36,6 +38,7 @@ export function BrowserFrame({
   onImageClick,
   fullscreenExtras,
   onRequestFullscreen,
+  onReplayEnded,
 }: BrowserFrameProps) {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const inlineCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -43,6 +46,23 @@ export function BrowserFrame({
   const fullscreenContainerRef = useRef<HTMLDivElement | null>(null)
   const lastFrameRef = useRef<HTMLImageElement | null>(null)
   const frameSizeRef = useRef<{ width?: number; height?: number }>({})
+  const replayVideoRef = useRef<HTMLVideoElement | null>(null)
+  const playbackRateRef = useRef<number>(1)
+
+  const handleVideoLoadedMetadata = useCallback((e: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (playbackRateRef.current !== 1) {
+      e.currentTarget.playbackRate = playbackRateRef.current
+    }
+  }, [])
+
+  const handleVideoRateChange = useCallback((e: React.SyntheticEvent<HTMLVideoElement>) => {
+    playbackRateRef.current = e.currentTarget.playbackRate
+  }, [])
+
+  useEffect(() => {
+    if (!replayVideoUrl || !replayVideoRef.current) return
+    void replayVideoRef.current.play().catch(() => undefined)
+  }, [replayVideoUrl, isFullscreen])
 
   const drawFrame = useCallback((image: HTMLImageElement) => {
     for (const canvas of [inlineCanvasRef.current, fullscreenCanvasRef.current]) {
@@ -178,13 +198,20 @@ export function BrowserFrame({
             className={`rounded-xl border border-border transition-all duration-200 ${imageClassName || "max-h-[22rem] w-full object-contain"}`}
           />
         ) : hasReplayVideo ? (
-          <video
-            autoPlay
-            controls
-            playsInline
-            className={`rounded-xl border border-border transition-all duration-200 ${imageClassName || "max-h-[22rem] w-full object-contain"}`}
-            src={resolveUrl(replayVideoUrl)}
-          />
+          isFullscreen ? null : (
+            <video
+              key={replayVideoUrl}
+              ref={replayVideoRef}
+              autoPlay
+              controls
+              playsInline
+              onEnded={onReplayEnded}
+              onLoadedMetadata={handleVideoLoadedMetadata}
+              onRateChange={handleVideoRateChange}
+              className={`rounded-xl border border-border transition-all duration-200 ${imageClassName || "max-h-[22rem] w-full object-contain"}`}
+              src={resolveUrl(replayVideoUrl)}
+            />
+          )
         ) : hasViewportImage ? (
           <img
             alt={title}
@@ -244,9 +271,14 @@ export function BrowserFrame({
           />
         ) : hasReplayVideo ? (
           <video
+            key={replayVideoUrl}
+            ref={replayVideoRef}
             autoPlay
             controls
             playsInline
+            onEnded={onReplayEnded}
+            onLoadedMetadata={handleVideoLoadedMetadata}
+            onRateChange={handleVideoRateChange}
             className="max-h-full max-w-full object-contain rounded-xl border border-border/60"
             src={resolveUrl(replayVideoUrl)}
           />

@@ -208,6 +208,8 @@ export const tasks: I18nModule = {
     "standalone.runHistorySelect": "选择历史执行记录",
     "standalone.runningHint": "正在执行中，等待浏览器画面与步骤返回…",
     "standalone.noArtifacts": "本次执行没有可下载的产物",
+    "standalone.autoAdvanceReplay": "自动连播",
+    "standalone.autoAdvanceReplayHint": "当前步骤回放结束后，自动切换到下一个有录屏的步骤继续播放",
   },
   en: {
     "tasks.pageTitle": "{name} · Tasks",
@@ -416,5 +418,7 @@ export const tasks: I18nModule = {
     "standalone.runHistorySelect": "Select run history",
     "standalone.runningHint": "Running — waiting for live viewport and steps…",
     "standalone.noArtifacts": "No downloadable artifacts for this run",
+    "standalone.autoAdvanceReplay": "Auto-play next",
+    "standalone.autoAdvanceReplayHint": "Automatically switch to the next recorded step when the current replay finishes",
   },
 }
