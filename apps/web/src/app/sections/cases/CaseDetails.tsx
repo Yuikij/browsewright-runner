@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card"
 import { inputClassName } from "../../components/ui/field"
 import { formatDateTime, formatDuration, translateStatus, translateTestType, resolveUrl } from "../../utils"
-import { BrowserFrame } from "../../components/browser-frame"
+import { RunExecutionFrame } from "../../components/run-execution-frame"
 import { LogPanel } from "../../components/log-panel"
 import { RunStatusBar } from "../../components/run-status-bar"
 import { TaskControlBar } from "../../components/TaskControlBar"
@@ -129,7 +129,8 @@ export function CaseDetails(props: CaseDetailsProps) {
             </div>
 
             <div className="space-y-5">
-              <BrowserFrame
+              <RunExecutionFrame
+                run={temporaryRun}
                 title={t("cases.tempRunView")}
                 emptyText={t("cases.tempRunViewEmpty")}
                 noCard

@@ -68,6 +68,20 @@ node apps/server/dist/mcp/cli.js PROJECT_ID diagnose '{"runId":"RUN_ID"}'
 
 **Optional OCR** — Install Tesseract and the language pack, set `BROWSEWRIGHT_TESSERACT_BIN` to its absolute executable path, and restart the Runner. Use `const { value } = await ai.readText({selector:"#total",format:"integer",language:"eng"})` for a selected region. The limit is eight calls per script invocation, two million pixels per region, and five seconds per recognition process. Without a provider the call fails with `OCR_DISABLED`. No cloud fallback is made. Prefer DOM text and cross-check amounts independently.
 
+**Optional Shell** — Set `BROWSEWRIGHT_SHELL_ENABLED=true` on the Runner and restart. Workspace agents can probe with `bw_shell`; saved scripts use `bw.shell(command, { host?, cwd?, timeoutMs? })`. Omit `host` to run locally (cmd on Windows, sh otherwise), or supply an OpenSSH alias/destination configured for the Runner service user. `cwd` is local; use `cd` in remote commands. The default timeout is 30 seconds, and stdout/stderr are limited to 64 KiB each. Results include the exit code, target, output and duration. Grant workspace access only to trusted clients when enabled.
+
+For a reusable service check, use script URL `about:blank` and no auth profile, then add the script as a workflow step:
+
+```ts
+const check = await bw.shell("systemctl is-active frpc", { host: "cms223" })
+expect(check.exitCode).toBe(0)
+expect(check.stdout.trim()).toBe("active")
+```
+
+Use a separate `when: "always"` workflow step to collect service logs. Command results are recorded in the existing run logs.
+
+In Settings → SSH host connections, enter the Linux/Unix host, username and password once. The Runner generates a dedicated key, installs its public key and verifies key-based login. The Runner does not persist passwords; profiles, keys and first-seen host keys live under `DATA_DIR/ssh-hosts`. The Docker image includes OpenSSH and sshpass; install them on Linux/macOS for initialization from a source installation. Existing OpenSSH aliases still work. Agents can initialize a connection with `bw_config(target: "ssh_hosts", action: "upsert", sshHost: { name, host, port, username, password })`, or use `action: "list"` to discover initialized names and pass them to `bw_shell` or `bw.shell`.
+
 ### Releases and scoped access
 
 Run the latest script individually and check the result in Releases before publishing. Tasks, login refreshes and API calls use the pinned version. Restoring an earlier version preserves history. Unpublished cases keep following the latest script.

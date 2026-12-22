@@ -127,7 +127,7 @@ export function CaseEditForm(props: CaseDetailsProps) {
               value={caseForm.url ?? ""}
             />
             <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-              无需登录的脚本直接在此填地址即可；工作流步骤切换登录态时会自动联动该登录态的 URL。
+              无需登录的脚本直接在此填地址即可；纯 Shell 检查可填 about:blank；工作流步骤切换登录态时会自动联动该登录态的 URL。
             </p>
           </Field>
           <label className="flex items-start gap-3 self-center rounded-lg border border-border/60 bg-muted/30 p-3 cursor-pointer select-none">

@@ -5,6 +5,7 @@ import { lang } from "../../i18n"
 import { request } from "../api"
 import { Button } from "../components/ui/button"
 import { inputClassName } from "../components/ui/field"
+import { SshHostsSettings } from "./SshHostsSettings"
 
 const labelClassName = "text-xs font-medium text-muted-foreground"
 
@@ -291,6 +292,7 @@ export function SettingsSection() {
           </div>
         )}
       </div>
+      <SshHostsSettings />
     </div>
   )
 }

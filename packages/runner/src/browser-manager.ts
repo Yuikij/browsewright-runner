@@ -350,8 +350,10 @@ export const createRunnerSession = async ({
       await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined)
     }
     await page.waitForLoadState("load", { timeout: 8_000 }).catch(() => undefined)
-    await phase("页面 DOM 已就绪，等待 SPA 首屏内容渲染…")
-    await waitForSpaContent(page, 15_000)
+    if (initialUrl !== "about:blank") {
+      await phase("页面 DOM 已就绪，等待 SPA 首屏内容渲染…")
+      await waitForSpaContent(page, 15_000)
+    }
     const initialShot = await captureStepScreenshot(page, run.id, runDir, "01-browser-ready.png")
     await markRunStep(run, initStepIndex, "passed", onUpdate, `浏览器初始化完成（总耗时 ${sinceStart()}）。`, initialShot)
 

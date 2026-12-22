@@ -137,9 +137,10 @@ export const registerAuthHook = (
       if (grant.scope === "workspace") {
         const globalAllowed =
           (request.method === "GET" &&
-            ["/api/ready", "/api/sdk/script-dts", "/api/mcp/tools", "/api/settings/capabilities"].includes(route ?? "")) ||
+            ["/api/ready", "/api/sdk/script-dts", "/api/mcp/tools", "/api/settings/capabilities", "/api/settings/ssh-hosts"].includes(route ?? "")) ||
           (request.method === "PUT" && route === "/api/settings/capabilities") ||
           (request.method === "POST" && route === "/api/settings/vision/test") ||
+          (request.method === "POST" && route === "/api/settings/ssh-hosts") ||
           (request.method === "POST" && route === "/api/test-cases/:testCaseId/invoke")
         const isAccessRoute =
           route === "/api/projects/:projectId/access" || route === "/api/projects/:projectId/access/:id"

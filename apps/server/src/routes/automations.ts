@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { BW_SCRIPT_SDK_DTS, type CaseContract, type UpsertAutomationRequest } from "@browsewright/shared"
+import { executeShell, isShellEnabled } from "@browsewright/runner"
 import { artifactsDir } from "../services/common.js"
 import { diagnose } from "../services/diagnosis.js"
 import { actor } from "../auth.js"
@@ -179,6 +180,18 @@ export async function automationRoutes(app: FastifyInstance) {
       .parse(request.body ?? {})
     const result = await store.runPlaywrightBridge(request.params.projectId, body)
     return { data: result }
+  })
+
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/shell", async (request, reply) => {
+    if (!(await store.getProject(request.params.projectId))) return reply.code(404).send({ message: "Workspace not found" })
+    if (!isShellEnabled()) return reply.code(403).send({ message: "Shell execution is disabled on the Runner" })
+    const { command, ...options } = z.object({
+      command: z.string().min(1),
+      host: z.string().min(1).optional(),
+      cwd: z.string().min(1).optional(),
+      timeoutMs: z.number().int().min(1).max(90_000).optional(),
+    }).strict().parse(request.body)
+    return { data: await executeShell(command, options) }
   })
 
   app.get<{ Params: { projectId: string; id: string }; Querystring: { includeSnapshot?: string } }>(

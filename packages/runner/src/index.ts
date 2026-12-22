@@ -11,15 +11,18 @@ export * from "./utils.js"
 export * from "./live-streamer.js"
 export * from "./browser-manager.js"
 export * from "./script-executor.js"
+export * from "./shell.js"
+export * from "./ssh-hosts.js"
 export * from "./risk-control.js"
 export type { LocalOcrConfig } from "./local-ocr.js"
 export { launchReplayBrowser, launchPersistentReplayContext, shouldStealthReplay, waitForProfileDirFree } from "./browser.js"
 
 export const createExecutionTemplate = ({ runId, project, testCase, script, testBaseUrl }: CreateExecutionTemplateInput): ExecutionRun => {
+  const shellOnly = testBaseUrl === "about:blank" && /\bbw\.shell\s*\(/.test(script.code)
   const steps = [
-    createExecutionStep(runId, 1, "初始化浏览器与 Trace", `准备执行 ${project.name} / ${testCase.caseCode} / 脚本 v${script.version}`, "orchestration"),
-    createExecutionStep(runId, 2, "执行 Playwright 脚本", "执行由 Copilot 代理能力生成或维护的测试脚本。", "target"),
-    createExecutionStep(runId, 3, "归档产物与关闭会话", "保存 trace、video 与关键截图。", "archive"),
+    createExecutionStep(runId, 1, shellOnly ? "准备命令执行环境" : "初始化浏览器与 Trace", `准备执行 ${project.name} / ${testCase.caseCode} / 脚本 v${script.version}`, "orchestration"),
+    createExecutionStep(runId, 2, shellOnly ? "执行 Shell 脚本" : "执行 Playwright 脚本", shellOnly ? "执行命令并实时记录输出。" : "执行由 Copilot 代理能力生成或维护的测试脚本。", "target"),
+    createExecutionStep(runId, 3, "归档产物与关闭会话", shellOnly ? "保存命令输出与执行产物。" : "保存 trace、video 与关键截图。", "archive"),
   ]
 
   return {
@@ -31,7 +34,7 @@ export const createExecutionTemplate = ({ runId, project, testCase, script, test
     status: "queued",
     startedAt: now(),
     currentViewport: "",
-    logs: ["执行任务已创建，等待 Playwright Runner。"],
+    logs: [shellOnly ? "执行任务已创建，等待 Shell 执行环境。" : "执行任务已创建，等待 Playwright Runner。"],
     steps,
     artifacts: [],
     testBaseUrl,

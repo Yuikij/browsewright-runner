@@ -140,6 +140,12 @@ const schema = {
       close: z.boolean().optional(),
     })
     .strict(),
+  bw_shell: z.object({
+    command: z.string().min(1),
+    host: z.string().min(1).optional(),
+    cwd: z.string().min(1).optional(),
+    timeoutMs: z.number().int().min(1).max(90_000).optional(),
+  }).strict(),
   bw_schedule: z
     .object({
       action: z.enum(["create", "preview", "pause", "resume", "reschedule", "delete"]),
@@ -159,7 +165,7 @@ const schema = {
     .strict(),
   bw_config: z
     .object({
-      target: z.enum(["auth_profiles", "vision", "release"]),
+      target: z.enum(["auth_profiles", "vision", "release", "ssh_hosts"]),
       action: z.enum(["list", "upsert", "delete", "get", "set", "test", "publish", "rollback", "import_cdp"]),
       id: z.string().optional(),
       name: z.string().optional(),
@@ -170,6 +176,13 @@ const schema = {
       sourceCaseId: z.string().optional(),
       validationScript: z.string().nullable().optional(),
       vision: visionConfigSchema.optional(),
+      sshHost: z.object({
+        name: z.string().min(1),
+        host: z.string().min(1),
+        port: z.number().int().min(1).max(65535).default(22),
+        username: z.string().min(1),
+        password: z.string().min(1).describe("One-time SSH password; not persisted by Runner."),
+      }).strict().optional(),
       automationId: id.optional(),
       expectedRevision: z.number().int().nonnegative().optional(),
       runId: id.optional(),
@@ -207,7 +220,7 @@ const schema = {
 }
 
 const descriptions: Record<keyof typeof schema, string> = {
-  bw_status: "Check Runner readiness, visionProvider, schemaVersion, and workspace counts.",
+  bw_status: "Check Runner readiness, visionProvider, shellEnabled, schemaVersion, and workspace counts.",
   bw_sdk: "Get the concise TypeScript SDK declaration (page, expect, bw.*) and authoring guidelines.",
   bw_list: "List automations, latest run IDs and schedules for this workspace.",
   bw_get: "Get full automation details including script code, workflow steps, contract, schedules and releases.",
@@ -217,8 +230,9 @@ const descriptions: Record<keyof typeof schema, string> = {
   bw_runs: "List recent unified runs (step/workflow) or inspect a single run with its child steps by passing runId.",
   bw_diagnose: "Read structured failure diagnosis for a run or workflow run (reason, httpStatus, next action, evidence types, and optional failure ariaSnapshot).",
   bw_playwright: "Thin ephemeral Playwright probe reusing workspace authProfiles. Navigate by url (or authProfile's url) and/or run raw Playwright TypeScript (page, context, expect, baseUrl), returning result plus ariaSnapshot(). Auto-closes after 3 min idle or before bw_run.",
+  bw_shell: "Run a one-off command on the Runner or via SSH (host is a configured connection name or OpenSSH destination/alias). Returns exitCode, stdout, stderr and duration. Requires Shell enabled on the Runner. Use bw.shell in saved scripts for replay.",
   bw_schedule: "Create, preview, pause, resume, reschedule or delete schedules for automations.",
-  bw_config: "Manage workspace auth_profiles (1:1 with URL; list/upsert/delete metadata or import_cdp from a local Chrome CDP port without exposing cookies), vision capability settings, and script releases (publish/rollback).",
+  bw_config: "Manage workspace auth_profiles, vision capability settings, and script releases. For target='ssh_hosts', use action='list' to discover connections or action='upsert' with sshHost {name, host, port?, username, password} to install a Runner SSH key and verify key-based login. The password is not persisted.",
   bw_collection: "Manage task collections (table views where 1 row = 1 optional Task with collection-owned custom string columns and live built-in execution columns). External Agents can sync Excel/sheets via list/get/save/delete/upsert_rows/delete_row/reorder/run/stop.",
   bw_link: "Create or inspect unique per-instance runnable share links (/r/lnk_...). Each create returns a brand-new URL; opening it the first time auto-runs the task once and permanently locks that run's result/video to the link (ideal for filling Excel test sheets). Use action='get' with id to inspect its bound run status.",
 }
@@ -259,7 +273,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
     switch (name) {
       case "bw_status": {
         schema.bw_status.parse(args)
-        const { ready, localOcrConfigured, visionProvider, schedulerStartedAt, schemaVersion } = (await api(
+        const { ready, localOcrConfigured, visionProvider, shellEnabled, schedulerStartedAt, schemaVersion } = (await api(
           "/ready",
         )) as Record<string, unknown>
         const overview = (await api(project + "/automations")) as AutomationOverview
@@ -270,6 +284,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
           ready,
           localOcrConfigured,
           visionProvider,
+          shellEnabled,
           schedulerStartedAt,
           schemaVersion,
           mode: "workspace",
@@ -289,6 +304,7 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
           dts: data.dts,
           guidelines: [
             "Use bw_playwright to inspect a live page's ariaSnapshot and test Playwright locators (optionally with authProfileId) before saving with bw_save.",
+            "Use bw_config(target: 'ssh_hosts', action: 'list') to find SSH connections, or action: 'upsert' with sshHost and a one-time password to initialize one. Use bw_shell to inspect services, connectivity and logs. Save repeatable checks with bw.shell in a script (url: 'about:blank', authProfileId: null for shell-only steps), assert exitCode and/or stdout explicitly, and use when: 'always' for diagnostic/cleanup steps.",
             "Prefer bw.* helpers (bw.baseUrl, bw.step, bw.params, bw.result, bw.output, bw.vision, bw.retry, bw.loop, bw.risk, bw.report) alongside Playwright page and expect.",
             "Keep scripts idempotent and use explicit assertions so bw_diagnose can classify failures.",
             "For ToB teardown in workflows, model cleanup as a regular script step with when: 'always'.",
@@ -343,6 +359,10 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
         const body = schema.bw_playwright.parse(args)
         return (await api(project + "/playwright", "POST", body)) as Record<string, unknown>
       }
+      case "bw_shell": {
+        const body = schema.bw_shell.parse(args)
+        return (await api(project + "/shell", "POST", body)) as Record<string, unknown>
+      }
       case "bw_schedule": {
         const input = schema.bw_schedule.parse(args)
         if (input.action === "create") {
@@ -374,6 +394,13 @@ export function workspaceOperations(baseUrl: string, headers: Record<string, str
       }
       case "bw_config": {
         const input = schema.bw_config.parse(args)
+        if (input.target === "ssh_hosts") {
+          if (input.action === "list") return (await api("/settings/ssh-hosts")) as Record<string, unknown>
+          if (input.action === "upsert" && input.sshHost) {
+            return (await api("/settings/ssh-hosts", "POST", input.sshHost)) as Record<string, unknown>
+          }
+          throw new Error("ssh_hosts supports action='list' or action='upsert' with sshHost")
+        }
         if (input.target === "auth_profiles") {
           if (input.action === "upsert") {
             if (!input.id && !input.name) throw new Error("auth_profiles upsert create requires name")

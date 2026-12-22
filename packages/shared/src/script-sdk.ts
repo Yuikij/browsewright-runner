@@ -59,6 +59,8 @@ declare const bw: {
   waitUntil(target: string | number | Date, options?: { pollMs?: number; logEverySec?: number }): Promise<void>
   risk: { check(): Promise<{ blocked: boolean; kind?: string; reason?: string }>; blocked(): Promise<boolean>; assertClear(label?: string): Promise<void> }
   http: { get(url: string, options?: { headers?: Record<string, string>; params?: Record<string, string> }): Promise<any>; post(url: string, options?: { headers?: Record<string, string>; data?: any }): Promise<any> }
+  /** Run a command on the Runner or through a configured SSH host name / OpenSSH alias; assert exitCode/stdout explicitly. Requires BROWSEWRIGHT_SHELL_ENABLED=true. cwd is local only. */
+  shell(command: string, options?: { host?: string; cwd?: string; timeoutMs?: number }): Promise<{ target: string; cwd?: string; exitCode: number | null; stdout: string; stderr: string; durationMs: number; error?: string }>
   files: { download(url: string, fileName?: string): Promise<string> }
   temp: { store<T>(description: string, key: string, body: () => Promise<T> | T): Promise<T>; get<T = unknown>(key: string): Promise<T> }
   guard: { ownedData<T>(record: unknown, action: () => Promise<T> | T): Promise<T> }

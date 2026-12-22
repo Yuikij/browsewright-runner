@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
+import { initializeSshHost, isShellEnabled, listSshHosts, sshNamePattern } from "@browsewright/runner"
 import { store } from "../store.js"
 
 const visionSchema = z
@@ -20,6 +21,28 @@ const capabilitiesSchema = z
   .strict()
 
 export async function settingsRoutes(app: FastifyInstance) {
+  app.get("/settings/ssh-hosts", async () => ({
+    data: { enabled: isShellEnabled(), hosts: await listSshHosts() },
+  }))
+
+  app.post("/settings/ssh-hosts", async (request, reply) => {
+    if (!isShellEnabled()) return reply.code(403).send({ message: "Shell execution is disabled on the Runner" })
+    const parsed = z.object({
+      name: z.string().regex(sshNamePattern),
+      host: z.string().max(253).regex(/^[a-zA-Z0-9:][a-zA-Z0-9.:-]*$/),
+      port: z.number().int().min(1).max(65535),
+      username: z.string().max(64).regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/),
+      password: z.string().min(1).max(4096),
+    }).strict().safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ message: "Invalid SSH connection: check name, host, port, username and password" })
+    const { password, ...host } = parsed.data
+    try {
+      return { data: await initializeSshHost(host, password) }
+    } catch (error) {
+      return reply.code(400).send({ message: error instanceof Error ? error.message : String(error) })
+    }
+  })
+
   app.get("/settings/capabilities", async () => {
     return { data: store.getCapabilitiesConfig() }
   })

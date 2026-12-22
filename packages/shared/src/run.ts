@@ -45,6 +45,22 @@ export interface ExecutionStep {
   finishedAt?: string
   screenshotUrl?: string
   log: string
+  /** Shell transcripts share the existing persisted step and live run events. */
+  shellCommands?: ShellCommandTrace[]
+}
+
+export interface ShellCommandTrace {
+  id: string
+  command: string
+  target: string
+  cwd?: string
+  startedAt: string
+  finishedAt?: string
+  durationMs?: number
+  exitCode?: number | null
+  stdout: string
+  stderr: string
+  error?: string
 }
 
 export interface RunArtifact {

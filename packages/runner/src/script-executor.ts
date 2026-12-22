@@ -1,9 +1,10 @@
 import { createLocalOcr } from "./local-ocr.js"
+import { executeShell, type ShellOptions, type ShellResult } from "./shell.js"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import * as ts from "typescript"
 import { expect, type Page } from "@playwright/test"
-import type { DataTableScriptApi, ExecutionRun, HumanHandoffReason, HumanHandoffRequest, KnowledgeScriptApi, RuntimeOutput } from "@browsewright/shared"
+import type { DataTableScriptApi, ExecutionRun, HumanHandoffReason, HumanHandoffRequest, KnowledgeScriptApi, RuntimeOutput, ShellCommandTrace } from "@browsewright/shared"
 import { markRunStep, artifactUrlToFilePath, inferMimeTypeFromPath, formatRuntimeValue, createRuntimeOutputId, isRuntimeOwnedData, matchesProducer, now, normalizeRuntimeMatch, toPublicArtifactUrl } from "./utils.js"
 import { captureElementScreenshot, captureStepScreenshot } from "./browser-manager.js"
 import { detectRiskControl, isRiskControlError, RISK_CONTROL_ERROR_PREFIX, type RiskControlSignal } from "./risk-control.js"
@@ -210,6 +211,7 @@ export interface BwRuntime {
   waitUntil: ScheduleRuntime["waitUntil"]
   risk: RiskRuntime
   http: HttpRuntime
+  shell: (command: string, options?: ShellOptions) => Promise<ShellResult>
   files: FilesRuntime
   temp: TempRuntime
   guard: GuardRuntime
@@ -1050,6 +1052,8 @@ export const executeScriptInSession = async ({
     return step(title, purposeOrBody, body!)
   }
 
+  const shellController = new AbortController()
+  const shellSignal = signal ? AbortSignal.any([signal, shellController.signal]) : shellController.signal
   const bw: BwRuntime = {
     get baseUrl() {
       return getBaseUrl()
@@ -1071,6 +1075,48 @@ export const executeScriptInSession = async ({
     waitUntil: schedule.waitUntil,
     risk,
     http,
+    shell: async (command, options) => {
+      await waitIfPaused?.()
+      const owner = run.steps[stepIndex]
+      const transcript: ShellCommandTrace = {
+        id: `${owner.id}-shell-${(owner.shellCommands?.length ?? 0) + 1}`,
+        command,
+        target: options?.host ? `ssh:${options.host}` : "Runner",
+        cwd: options?.cwd,
+        startedAt: now(),
+        stdout: "",
+        stderr: "",
+      }
+      owner.shellCommands ??= []
+      owner.shellCommands.push(transcript)
+      traceLog(`Shell · ${options?.host ? `ssh:${options.host}` : "Runner"} · ${command}`)
+      await onUpdate()
+      let publishTimer: ReturnType<typeof setTimeout> | undefined
+      try {
+        const result = await executeShell(command, options, shellSignal, (stream, chunk) => {
+          transcript[stream] = (transcript[stream] + chunk).slice(0, 64 * 1024)
+          if (!publishTimer) {
+            publishTimer = setTimeout(() => {
+              publishTimer = undefined
+              void Promise.resolve(onUpdate()).catch(() => undefined)
+            }, 120)
+          }
+        })
+        Object.assign(transcript, result, { finishedAt: now() })
+        traceLog(`Shell · ${result.target}${result.cwd ? ` (${result.cwd})` : ""} · exit=${result.exitCode} · ${result.durationMs}ms\nstdout: ${result.stdout}\nstderr: ${result.stderr}${result.error ? `\n${result.error}` : ""}`)
+        shellSignal.throwIfAborted()
+        return result
+      } catch (error) {
+        transcript.error = error instanceof Error ? error.message : String(error)
+        transcript.exitCode ??= null
+        transcript.finishedAt ??= now()
+        transcript.durationMs ??= Date.now() - new Date(transcript.startedAt).getTime()
+        throw error
+      } finally {
+        clearTimeout(publishTimer)
+        await onUpdate()
+      }
+    },
     files,
     temp,
     guard,
@@ -1109,7 +1155,11 @@ export const executeScriptInSession = async ({
     signal.addEventListener("abort", abort, { once: true })
   })
 
-  await Promise.race([scriptExecution(), timeoutPromise, cancelPromise])
+  try {
+    await Promise.race([scriptExecution(), timeoutPromise, cancelPromise])
+  } finally {
+    shellController.abort()
+  }
   const executionShot = await captureStepScreenshot(session.page, run.id, session.runDir, `${screenshotFilePrefix}-finished.png`)
   await markRunStep(run, stepIndex, "passed", onUpdate, completedLog, executionShot)
 }

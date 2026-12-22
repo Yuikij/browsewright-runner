@@ -12,7 +12,8 @@ import type {
 
 import { request } from "./api"
 import { apiRoutes } from "./apiRoutes"
-import { BrowserFrame } from "./components/browser-frame"
+import { RunExecutionFrame } from "./components/run-execution-frame"
+import { isShellOnlyRun } from "./components/shell-terminal"
 import { EmptyState } from "./components/empty-state"
 import { LogPanel } from "./components/log-panel"
 import { TaskControlBar } from "./components/TaskControlBar"
@@ -369,6 +370,7 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
     () => childRuns.find((c) => c.id === selectedChildRunId) ?? childRuns[0] ?? null,
     [childRuns, selectedChildRunId],
   )
+  const shellOnly = isShellOnlyRun(activeChildRun)
 
   const activeChildIndex = useMemo(
     () => (activeChildRun ? childRuns.findIndex((c) => c.id === activeChildRun.id) : -1),
@@ -732,7 +734,8 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
         <div className="grid lg:grid-cols-[1.2fr_0.8fr] gap-5 flex-1 items-start">
           {/* Left: Live Viewport / Video Replay / Screenshot */}
           <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-sm">
-            <BrowserFrame
+            <RunExecutionFrame
+              run={activeChildRun}
               noCard
               title={
                 activeChildRun
@@ -843,7 +846,7 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
                                 {parent.log}
                               </p>
                             ) : null}
-                            {parent.screenshotUrl ? (
+                            {parent.screenshotUrl && !shellOnly ? (
                               <img
                                 src={resolveUrl(parent.screenshotUrl)}
                                 alt={parent.title}
@@ -872,7 +875,7 @@ export function TaskStandaloneView({ taskId: taskIdProp, linkId }: { taskId?: st
                                         {child.log}
                                       </p>
                                     ) : null}
-                                    {child.screenshotUrl ? (
+                                    {child.screenshotUrl && !shellOnly ? (
                                       <img
                                         src={resolveUrl(child.screenshotUrl)}
                                         alt={child.title}

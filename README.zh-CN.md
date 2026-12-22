@@ -57,6 +57,20 @@ node apps/server/dist/mcp/cli.js PROJECT_ID diagnose '{"runId":"RUN_ID"}'
 
 **可选 OCR**　安装 Tesseract 和相应语言包，把 `BROWSEWRIGHT_TESSERACT_BIN` 设为可执行文件绝对路径并重启 Runner。脚本可使用 `const { value } = await ai.readText({selector:"#total",format:"integer",language:"eng"})`。默认读取英文文本，中文需自行安装相应语言包。每次脚本执行最多 8 次，每块最多 200 万像素，识别进程超时 5 秒。未配置时返回 `OCR_DISABLED`，不会请求云模型。先用 DOM 读取可选中的文字，识别金额要交叉校验。
 
+**可选 Shell**　设置 `BROWSEWRIGHT_SHELL_ENABLED=true` 并重启 Runner 后，工作区 Agent 可用 `bw_shell` 即时执行命令，脚本通过 `bw.shell(command, { host?, cwd?, timeoutMs? })` 回放。省略 `host` 时在 Runner 本机执行（Windows 使用 cmd，其他系统使用 sh）；指定 `host` 时沿用 Runner 服务用户的 OpenSSH 配置、密钥及 known_hosts。`cwd` 用于本机命令，远程目录用 `cd`。默认超时 30 秒，返回退出码、stdout、stderr、目标和耗时。命令输出各限制为 64 KiB。启用后请仅向可信工作区授权。
+
+例如定义一个检查 frp 的脚本，URL 使用 `about:blank`、登录态留空，即可作为普通步骤加入任务：
+
+```ts
+const check = await bw.shell("systemctl is-active frpc", { host: "cms223" })
+expect(check.exitCode).toBe(0)
+expect(check.stdout.trim()).toBe("active")
+```
+
+可另外保存 `journalctl -u frpc -n 50 --no-pager` 检查脚本，任务中设为始终执行（`when: "always"`）。执行日志会记录命令的退出码和输出。
+
+在设置中的「SSH 主机连接」填写 Linux/Unix 目标的地址、用户名和一次性使用的密码，连接并初始化会为该名称生成独立密钥、安装公钥并验证免密登录。Runner 不保存密码，连接配置、密钥和首次接受的主机指纹保存在 `DATA_DIR/ssh-hosts` 中。Docker 镜像内置 OpenSSH 和 sshpass，Linux/macOS 源码运行时可安装这两个工具以启用初始化；已有 SSH 别名仍可直接使用。Agent 可用 `bw_config(target: "ssh_hosts", action: "upsert", sshHost: { name, host, port, username, password })` 初始化连接，或用 `action: "list"` 查看已初始化连接，再将名称传给 `bw_shell` 或 `bw.shell`。
+
 ### 固定版本与独立授权
 
 打开测试用例，单独运行最新脚本后展开「发布与版本」，核对输出再发布。任务、登录刷新和 API 将使用固定版本。回滚时保留历史。未发布的用例沿用最新脚本。

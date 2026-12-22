@@ -4,7 +4,7 @@ import { t } from "../../i18n/index.js"
 import type { LiveViewportState } from "@browsewright/shared"
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card"
 
-type BrowserFrameProps = {
+export type BrowserFrameProps = {
   title: string
   url?: string
   viewport?: string

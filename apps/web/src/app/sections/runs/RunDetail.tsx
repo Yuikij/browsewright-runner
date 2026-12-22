@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react"
 import type { ExecutionRun, ExecutionStep, Task, TaskKind, TaskRun, TestCase } from "@browsewright/shared"
 
-import { BrowserFrame } from "../../components/browser-frame"
+import { RunExecutionFrame } from "../../components/run-execution-frame"
+import { isShellOnlyRun } from "../../components/shell-terminal"
 import { EmptyState } from "../../components/empty-state"
 import { LogPanel } from "../../components/log-panel"
 import { RunStatusBar } from "../../components/run-status-bar"
@@ -96,6 +97,7 @@ export function RunDetail({
   taskMap,
 }: RunDetailProps) {
   const [autoAdvanceReplay, setAutoAdvanceReplay] = useState<boolean>(readAutoAdvancePreference)
+  const shellOnly = isShellOnlyRun(executionActiveRun)
 
   const toggleAutoAdvanceReplay = useCallback(() => {
     setAutoAdvanceReplay((prev) => {
@@ -320,7 +322,8 @@ export function RunDetail({
 
           <div className="grid lg:grid-cols-[1.1fr_0.9fr] border-t border-border min-h-[38rem] bg-slate-100/30 dark:bg-slate-950/10">
             <div className="p-4 border-r border-border/60 flex flex-col justify-between space-y-4">
-              <BrowserFrame
+              <RunExecutionFrame
+                run={executionActiveRun}
                 noCard
                 emptyText={t("runs.browserFrameEmpty")}
                 title={t("runs.liveBrowserReplay")}
@@ -423,7 +426,7 @@ export function RunDetail({
 
                               {parent.log ? <p className="text-xs text-muted-foreground leading-relaxed font-sans mt-1">{parent.log}</p> : null}
 
-                              {parent.screenshotUrl ? (
+                              {parent.screenshotUrl && !shellOnly ? (
                                 <div
                                   className="mt-3 relative rounded-lg overflow-hidden border border-border/50 group max-w-[200px] aspect-[16/10] bg-black/10 cursor-zoom-in shadow-sm hover:border-primary/50 transition-colors"
                                   onClick={() => onSetLightboxUrl(parent.screenshotUrl ? resolveUrl(parent.screenshotUrl) : null)}
@@ -447,7 +450,7 @@ export function RunDetail({
                                         <div className="flex-1 min-w-0">
                                           <p className={`text-xs ${cIsRunning ? "text-primary font-medium" : "text-foreground"}`}>{child.title}</p>
                                           {child.log ? <p className="text-[10px] text-muted-foreground mt-0.5 font-sans opacity-80">{child.log}</p> : null}
-                                          {child.screenshotUrl ? (
+                                          {child.screenshotUrl && !shellOnly ? (
                                             <div
                                               className="mt-2 relative rounded overflow-hidden border border-border/50 group max-w-[120px] aspect-[16/10] bg-black/10 cursor-zoom-in shadow-sm hover:border-primary/50 transition-colors"
                                               onClick={() => onSetLightboxUrl(child.screenshotUrl ? resolveUrl(child.screenshotUrl) : null)}

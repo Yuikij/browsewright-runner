@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { isShellEnabled } from "@browsewright/runner"
 import { BrowsewrightDatabase } from "./db.js"
 import { buildOutboxItems } from "./outbox.js"
 import { appOrigin, createId, dataDir, now, removeArtifactDirs, resolvePersistentProfileDir } from "./services/common.js"
@@ -169,6 +170,7 @@ class PersistentStore {
       runnerVersion: "0.12.0-local.2",
       localOcrConfigured: this.visionService.isLocalOcrConfigured(),
       visionProvider: vision.provider,
+      shellEnabled: isShellEnabled(),
       startedAt: this.startedAt,
       schedulerStartedAt: this.schedulerStartedAt,
       schemaVersion: CURRENT_SCHEMA_VERSION,

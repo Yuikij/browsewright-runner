@@ -14,3 +14,4 @@ export * from "./api.js"
 
 export * from "./automation.js"
 export * from "./script-sdk.js"
+export * from "./ssh.js"
