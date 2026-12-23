@@ -6,6 +6,7 @@ import { request } from "../api"
 import { Button } from "../components/ui/button"
 import { inputClassName } from "../components/ui/field"
 import { SshHostsSettings } from "./SshHostsSettings"
+import { BrowserMcpSettings } from "./BrowserMcpSettings"
 
 const labelClassName = "text-xs font-medium text-muted-foreground"
 
@@ -292,6 +293,7 @@ export function SettingsSection() {
           </div>
         )}
       </div>
+      <BrowserMcpSettings />
       <SshHostsSettings />
     </div>
   )

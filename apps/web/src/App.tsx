@@ -6,6 +6,7 @@ import { request, type RequestError } from "./app/api"
 import { useWorkspaceController } from "./app/useWorkspaceController"
 import { WorkspaceShell } from "./app/WorkspaceShell"
 import { TaskStandaloneView } from "./app/TaskStandaloneView"
+import { BrowserLiveStandaloneView } from "./app/BrowserLiveStandaloneView"
 import { parseStandaloneRoute } from "./app/utils"
 import { Card, CardContent } from "./app/components/ui/card"
 import type { ReadyWorkspaceController } from "./app/useWorkspaceController"
@@ -53,6 +54,12 @@ export function App() {
     await loadAuthSession()
   }
 
+  const standaloneRoute = parseStandaloneRoute(pathname)
+  // Capability-token live view bypasses workspace login so shared links from ChatGPT open directly.
+  if (standaloneRoute?.kind === "browser_live") {
+    return <BrowserLiveStandaloneView token={standaloneRoute.token} />
+  }
+
   if (authLoading || !authSession) {
     return <AppLoading message={t("app.checkingLogin")} />
   }
@@ -61,7 +68,6 @@ export function App() {
     return <LoginPage error={authError} onLoggedIn={setAuthSession} />
   }
 
-  const standaloneRoute = parseStandaloneRoute(pathname)
   if (standaloneRoute?.kind === "link") {
     return <TaskStandaloneView linkId={standaloneRoute.linkId} />
   }

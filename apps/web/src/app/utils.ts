@@ -117,8 +117,17 @@ export const buildTaskLinkShareUrl = (linkId: string) => {
 export type StandaloneRoute =
   | { kind: "link"; linkId: string }
   | { kind: "task"; taskId: string }
+  | { kind: "browser_live"; token: string }
 
 export const parseStandaloneRoute = (pathname: string): StandaloneRoute | null => {
+  const liveMatch = pathname.match(/^\/live\/([^/?#]+)\/?$/)
+  if (liveMatch) {
+    try {
+      return { kind: "browser_live", token: decodeURIComponent(liveMatch[1]) }
+    } catch {
+      return { kind: "browser_live", token: liveMatch[1] }
+    }
+  }
   const linkMatch = pathname.match(/^\/r\/([^/?#]+)\/?$/)
   if (linkMatch) {
     try {

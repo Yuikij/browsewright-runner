@@ -130,6 +130,10 @@ export function AgentSetup({ projectId }: { projectId?: string }) {
         <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
           {t(transport === "http" ? "home.httpAuthHint" : "home.auth")}
         </p>
+        <p className="mt-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          Standalone Browser MCP (Chrome DevTools + OAuth 2.1 + Live View):{" "}
+          <code className="font-mono text-foreground">{origin}/mcp/browser</code> (manage pairing codes in Settings).
+        </p>
         {opened && projectId && (
           <AgentAccess key={projectId} projectId={projectId} mode="workspace" onTokenChange={setIssuedToken} />
         )}

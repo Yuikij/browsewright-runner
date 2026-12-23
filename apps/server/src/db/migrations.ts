@@ -645,6 +645,51 @@ const migrations: DatabaseMigration[] = [
       `)
     },
   },
+  {
+    version: 21,
+    name: "oauth_browser_mcp_tables",
+    run(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS oauth_clients (
+          client_id TEXT PRIMARY KEY,
+          client_name TEXT,
+          redirect_uris_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS oauth_codes (
+          code_hash TEXT PRIMARY KEY,
+          client_id TEXT NOT NULL,
+          redirect_uri TEXT NOT NULL,
+          code_challenge TEXT NOT NULL,
+          scopes_json TEXT NOT NULL,
+          resource TEXT,
+          expires_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS oauth_tokens (
+          token_hash TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          client_id TEXT NOT NULL,
+          scopes_json TEXT NOT NULL,
+          issued_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          revoked INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS oauth_pairing (
+          id TEXT PRIMARY KEY,
+          code_hash TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          attempts_left INTEGER NOT NULL,
+          used INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS oauth_pairing_ip_hits (
+          ip TEXT PRIMARY KEY,
+          count INTEGER NOT NULL,
+          reset_at INTEGER NOT NULL
+        );
+      `)
+    },
+  },
 ]
 
 const hasTable = (db: DatabaseSync, tableName: string) => {

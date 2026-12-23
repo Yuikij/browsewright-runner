@@ -9,6 +9,8 @@ import { tasksRoutes } from "./routes/tasks.js"
 import { taskCollectionsRoutes } from "./routes/taskCollections.js"
 import { taskLinksRoutes } from "./routes/taskLinks.js"
 import { mcpHttpRoutes } from "./routes/mcpHttp.js"
+import { oauthRoutes } from "./routes/oauth.js"
+import { browserLiveRoutes } from "./routes/browserLive.js"
 import { testCasesRoutes } from "./routes/testCases.js"
 import { caseApiRoutes } from "./routes/caseApi.js"
 import { projectsRoutes } from "./routes/projects.js"
@@ -131,6 +133,9 @@ await app.register(cors, {
 
 await app.register(websocket)
 await app.register(multipart)
+app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => {
+  done(null, Object.fromEntries(new URLSearchParams(String(body))))
+})
 registerAuthHook(app, (token) => store.resolveUserBySessionToken(token), token=>store.delivery.resolve(token))
 
 app.addHook("onRequest", async (request, reply) => {
@@ -305,8 +310,10 @@ await app.register(async (api) => {
   await api.register(scheduleTriggersRoutes)
   await api.register(dataTablesRoutes)
   await api.register(knowledgeRoutes)
+  await api.register(browserLiveRoutes)
 }, { prefix: "/api" })
 
+await oauthRoutes(app)
 await mcpHttpRoutes(app, { internalBaseUrl })
 
 const indexHtmlPath = join(webDistDir, "index.html")
@@ -314,7 +321,13 @@ const indexHtmlExists = await stat(indexHtmlPath).then(() => true).catch(() => f
 
 app.setNotFoundHandler((request, reply) => {
   const url = request.raw.url ?? ""
-  const isApi = url.startsWith("/api/") || url === "/api" || url.startsWith("/mcp") || /^\/projects\/[^/]+\/mcp/.test(url)
+  const isApi =
+    url.startsWith("/api/") ||
+    url === "/api" ||
+    url.startsWith("/mcp") ||
+    url.startsWith("/.well-known/") ||
+    url.startsWith("/oauth/") ||
+    /^\/projects\/[^/]+\/mcp/.test(url)
   const isArtifact = url.startsWith("/artifacts/")
   const isOperational = url === "/health" || url === "/ready" || url === "/metrics" || url === "/api/health" || url === "/api/ready" || url === "/api/metrics"
   const isGet = request.method === "GET"
@@ -336,14 +349,16 @@ process.on("unhandledRejection", (reason, promise) => {
 })
 
 app.addHook("onClose", async () => {
+  await store.stopBrowserMcp().catch(() => undefined)
   await store.closePlaywrightBridge()
 })
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    void store
-      .closePlaywrightBridge()
-      .catch(() => undefined)
+    void Promise.all([
+      store.stopBrowserMcp().catch(() => undefined),
+      store.closePlaywrightBridge().catch(() => undefined),
+    ])
       .finally(() => app.close().catch(() => undefined))
       .finally(() => process.exit(0))
   })

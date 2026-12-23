@@ -17,6 +17,8 @@ import { RecorderService } from "./services/recorder.service.js"
 import { AuthLoginSandboxService } from "./services/auth-login-sandbox.service.js"
 import { captureStorageStateFromCdp } from "./services/cdp-import.js"
 import { PlaywrightBridgeService, type PlaywrightBridgeInput } from "./services/playwright-bridge.service.js"
+import { OAuthService } from "./services/oauth.service.js"
+import { BrowserMcpService } from "./services/browser-mcp.service.js"
 import { SchedulerService } from "./services/scheduler.service.js"
 import { AutomationService } from "./services/automation.service.js"
 import { TaskControlRegistry } from "./services/task-control.js"
@@ -73,6 +75,8 @@ class PersistentStore {
   )
   private readonly authLoginSandboxService = new AuthLoginSandboxService(this.db)
   private readonly playwrightBridge = new PlaywrightBridgeService(this.db)
+  public readonly oauth = new OAuthService(this.db.getRawDb())
+  public readonly browserMcp = new BrowserMcpService(this.db)
   private readonly schedulerService = new SchedulerService(this.db, this.runService, this.taskRunService)
   private readonly automationService = new AutomationService(
     this.db,
@@ -566,6 +570,9 @@ class PersistentStore {
   getTaskLinkDetail(linkId: string, projectId?: string) { return this.taskLinkService.getLinkDetail(linkId, projectId) }
   openTaskLink(linkId: string) { return this.taskLinkService.openLink(linkId) }
   rerunTaskLink(linkId: string) { return this.taskLinkService.rerunLink(linkId) }
+
+  // -- Browser MCP --
+  stopBrowserMcp() { return this.browserMcp.stop() }
 }
 
 export const store = new PersistentStore()

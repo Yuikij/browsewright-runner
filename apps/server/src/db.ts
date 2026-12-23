@@ -171,6 +171,7 @@ export class BrowsewrightDatabase {
 
   automationOverview(projectId: string) { return automationOverview(this.db, projectId) }
   createExample(english: boolean) { return createExample(this.db, english) }
+  getRawDb(): DatabaseSync { return this.db }
 
   listProjects(): Project[] {
     return listProjects(this.db)

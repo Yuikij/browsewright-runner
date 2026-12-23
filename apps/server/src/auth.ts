@@ -92,7 +92,11 @@ export const getRequestUser = (request: FastifyRequest): AuthUser | null =>
 
 export const getRequestLlmOwnerKey = (request: FastifyRequest) => llmOwnerForUser(getRequestUser(request))
 
-const isMcpRoute = (route?: string) => route === "/mcp" || route === "/projects/:projectId/mcp"
+const isMcpRoute = (route?: string) =>
+  route === "/mcp" || route === "/mcp/browser" || route === "/projects/:projectId/mcp"
+
+const isBrowserLiveRoute = (urlPath: string) => urlPath.startsWith("/api/browser-live/")
+const isOAuthRoute = (urlPath: string) => urlPath.startsWith("/.well-known/") || urlPath.startsWith("/oauth/")
 
 const isPublicApi = (url: string) =>
   url === "/api/auth/session" ||
@@ -112,10 +116,16 @@ export const registerAuthHook = (
 ) => {
   app.addHook("preHandler", async (request, reply) => {
     const header = request.headers.authorization
+    const route = request.routeOptions.url
+    if (route === "/mcp/browser") {
+      // /mcp/browser handles OAuth 2.1 tokens, static agent grants, and RFC 9728 WWW-Authenticate challenges itself.
+      const user = resolveUser(getSessionToken(request))
+      ;(request as FastifyRequest & { authUser?: AuthUser | null }).authUser = user
+      return
+    }
     if (header?.startsWith("Bearer ")) {
       const grant = resolveGrant(header.slice(7))
       if (!grant) return reply.code(401).send({ message: "Expired or revoked grant" })
-      const route = request.routeOptions.url
       const project = (request.params as { projectId?: string }).projectId
       if (isMcpRoute(route)) {
         if (project && project !== grant.projectId) {
@@ -175,10 +185,13 @@ export const registerAuthHook = (
 
     if (!authEnabled) return
     const url = request.raw.url ?? ""
+    const urlPath = url.split("?")[0] ?? url
     if (
       request.routeOptions.url !== "/artifacts/*" &&
       !isMcpRoute(request.routeOptions.url) &&
-      (!url.startsWith("/api/") || isPublicApi(url.split("?")[0] ?? url))
+      !isBrowserLiveRoute(urlPath) &&
+      !isOAuthRoute(urlPath) &&
+      (!url.startsWith("/api/") || isPublicApi(urlPath))
     )
       return
     if (user) return
