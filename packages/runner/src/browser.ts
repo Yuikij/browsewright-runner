@@ -215,12 +215,15 @@ const localNetworkAccessArgs = (): string[] => {
  * 性能相关启动参数：无显示器(xvfb)机器上 GPU 走软件渲染，独立 gpu-process 会空烧大量 CPU
  * （见线上 top：gpu-process 常年 ~70%）。`--disable-gpu` 关掉独立 GPU 进程改走 CPU 直绘，
  * `--disable-software-rasterizer` 进一步去掉软件光栅化进程，`--disable-dev-shm-usage` 避免
- * 容器里 /dev/shm 过小导致渲染进程崩溃。可用 BROWSER_DISABLE_GPU=0 关闭（如需真实 WebGL 指纹）。
+ * 容器里 /dev/shm 过小导致渲染进程崩溃。可用 BROWSER_DISABLE_GPU=0 关闭（如需真实 WebGL/Cesium）；
+ * 关闭后默认启用 SwiftShader 软件 WebGL 参数，可用 BROWSER_SWIFTSHADER=0 关闭。
  */
 export const performanceArgs = (): string[] => {
   const args = ["--disable-dev-shm-usage"]
   if ((process.env.BROWSER_DISABLE_GPU ?? "1").trim() !== "0") {
     args.push("--disable-gpu", "--disable-software-rasterizer")
+  } else if ((process.env.BROWSER_SWIFTSHADER ?? "1").trim() !== "0") {
+    args.push("--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist")
   }
   return args
 }
