@@ -11,7 +11,7 @@ export function RunExecutionFrame({ run, ...browser }: BrowserFrameProps & { run
   if (!run) return <BrowserFrame {...browser} />
   const replayVideos = browser.replayVideos ?? run.artifacts
     .filter((artifact) => artifact.kind === "video" && artifact.url)
-    .map((artifact) => ({ url: artifact.url, name: artifact.name, primary: artifact.primary }))
+    .map((artifact) => ({ url: artifact.url, name: artifact.name, primary: artifact.primary, merged: artifact.merged }))
   const browserProps: BrowserFrameProps = { ...browser, replayVideos }
   const commands = shellCommandsForRun(run)
   const active = isRunActive(run)

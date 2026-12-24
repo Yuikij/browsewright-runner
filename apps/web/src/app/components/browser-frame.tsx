@@ -9,7 +9,7 @@ export type BrowserFrameProps = {
   url?: string
   viewport?: string
   replayVideoUrl?: string
-  replayVideos?: Array<{ url: string; name: string; primary?: boolean }>
+  replayVideos?: Array<{ url: string; name: string; primary?: boolean; merged?: boolean }>
   liveViewport?: LiveViewportState
   emptyText: string
   noCard?: boolean
@@ -79,10 +79,17 @@ export function BrowserFrame({
   }, [])
 
   const handleVideoEnded = useCallback(() => {
-    if (safeVideoIndex === 0) {
+    const current = videos[safeVideoIndex]
+    if (current?.merged) {
       onReplayEnded?.()
+      return
     }
-  }, [safeVideoIndex, onReplayEnded])
+    if (safeVideoIndex + 1 < videos.length) {
+      setSelectedVideoIndex(safeVideoIndex + 1)
+      return
+    }
+    onReplayEnded?.()
+  }, [videos, safeVideoIndex, onReplayEnded])
 
   useEffect(() => {
     if (!activeReplayVideoUrl || !replayVideoRef.current) return
@@ -208,7 +215,12 @@ export function BrowserFrame({
       </span>
       {videos.map((video, idx) => {
         const selected = idx === safeVideoIndex
-        const label = idx === 0 || video.primary ? t("frame.videoMain") : t("frame.videoTab", { index: idx + 1 })
+        const tabIdx = videos.slice(0, idx).filter((v) => !v.merged).length
+        const label = video.merged
+          ? t("frame.videoMerged")
+          : tabIdx === 0
+            ? t("frame.videoMain")
+            : t("frame.videoTab", { index: tabIdx + 1 })
         return (
           <button
             key={video.url}

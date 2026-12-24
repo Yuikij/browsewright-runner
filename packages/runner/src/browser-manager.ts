@@ -4,6 +4,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test"
 import type { ExecutionRun, RunArtifact } from "@browsewright/shared"
 import { launchPersistentReplayContext, launchReplayBrowser, shouldStealthReplay, waitForProfileDirFree } from "./browser.js"
 import { createCdpLiveStreamer } from "./live-streamer.js"
+import { mergeWebmVideos } from "./webm-merge.js"
 import { markRunStep, toPublicArtifactUrl, now } from "./utils.js"
 import type { CreateRunnerSessionInput, FinalizeRunnerSessionInput, RunnerSession } from "./types.js"
 
@@ -104,27 +105,43 @@ const scanArtifacts = (runId: string, fileNames: string[]): RunArtifact[] =>
     })
     .filter((item): item is RunArtifact => item !== null)
 
+const MERGED_VIDEO_NAME = "00-merged.webm"
+
 const collectRunArtifacts = async (
   runId: string,
   runDir: string,
   primaryVideo?: RunnerSession["video"],
+  pageVideos?: RunnerSession["pageVideos"],
 ): Promise<RunArtifact[]> => {
   const fileNames = await readdir(runDir).catch(() => [] as string[])
-  const artifacts = scanArtifacts(runId, fileNames)
+  const artifacts = scanArtifacts(runId, fileNames).filter((item) => item.name !== MERGED_VIDEO_NAME)
 
-  let primaryVideoName: string | undefined
-  if (primaryVideo) {
-    const videoPath = await primaryVideo.path().catch(() => undefined)
-    if (videoPath) {
-      primaryVideoName = basename(videoPath)
-      if (!artifacts.find((item) => item.name === primaryVideoName)) {
-        artifacts.push({
-          kind: "video",
-          name: primaryVideoName,
-          url: toPublicArtifactUrl(runId, primaryVideoName),
-          primary: true,
-        })
-      }
+  const orderedNames: string[] = []
+  const pushOrderedName = (name: string | undefined) => {
+    if (name && name !== MERGED_VIDEO_NAME && !orderedNames.includes(name)) {
+      orderedNames.push(name)
+    }
+  }
+
+  const videoHandles: Array<RunnerSession["video"]> = []
+  if (primaryVideo) videoHandles.push(primaryVideo)
+  if (Array.isArray(pageVideos)) {
+    for (const handle of pageVideos) {
+      if (handle && handle !== primaryVideo) videoHandles.push(handle)
+    }
+  }
+
+  for (const handle of videoHandles) {
+    const videoPath = await handle?.path().catch(() => undefined)
+    if (!videoPath) continue
+    const fileName = basename(videoPath)
+    pushOrderedName(fileName)
+    if (!artifacts.find((item) => item.name === fileName)) {
+      artifacts.push({
+        kind: "video",
+        name: fileName,
+        url: toPublicArtifactUrl(runId, fileName),
+      })
     }
   }
 
@@ -136,39 +153,59 @@ const collectRunArtifacts = async (
   }
 
   if (videoIndices.length > 0) {
-    for (const idx of videoIndices) {
-      if (primaryVideoName && artifacts[idx].name === primaryVideoName) {
-        artifacts[idx].primary = true
-      }
-    }
+    let orderedVideoItems = videoIndices.map((idx) => artifacts[idx])
 
     if (videoIndices.length > 1) {
       const metas = await Promise.all(
-        videoIndices.map(async (idx) => {
-          const item = artifacts[idx]
+        orderedVideoItems.map(async (item) => {
           const s = await stat(join(runDir, item.name)).catch(() => null)
+          const orderIdx = orderedNames.indexOf(item.name)
           return {
             item,
-            isPrimary: Boolean(primaryVideoName && item.name === primaryVideoName),
+            orderIdx: orderIdx >= 0 ? orderIdx : Number.MAX_SAFE_INTEGER,
             size: s?.size ?? 0,
             mtimeMs: s?.mtimeMs ?? 0,
           }
         }),
       )
       metas.sort((a, b) => {
-        if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1
+        if (a.orderIdx !== b.orderIdx) return a.orderIdx - b.orderIdx
         if (a.size !== b.size) return b.size - a.size
         if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs
         return a.item.name.localeCompare(b.item.name)
       })
+      orderedVideoItems = metas.map((m) => m.item)
+
+      const mergeInputs = metas.filter((m) => m.size > 0).map((m) => join(runDir, m.item.name))
+      const mergedPath = join(runDir, MERGED_VIDEO_NAME)
+      const mergedOk = mergeInputs.length >= 2 ? await mergeWebmVideos(mergeInputs, mergedPath) : false
+
+      if (mergedOk) {
+        const mergedItem: RunArtifact = {
+          kind: "video",
+          name: MERGED_VIDEO_NAME,
+          url: toPublicArtifactUrl(runId, MERGED_VIDEO_NAME),
+          primary: true,
+          merged: true,
+        }
+        const cleanedTabs = orderedVideoItems.map(({ primary: _p, merged: _m, ...rest }) => rest)
+        const insertAt = videoIndices[0]
+        const nonVideos = artifacts.filter((item) => item.kind !== "video")
+        const beforeCount = artifacts.slice(0, insertAt).filter((item) => item.kind !== "video").length
+        return [
+          ...nonVideos.slice(0, beforeCount),
+          mergedItem,
+          ...cleanedTabs,
+          ...nonVideos.slice(beforeCount),
+        ]
+      }
+
       for (let i = 0; i < videoIndices.length; i += 1) {
-        artifacts[videoIndices[i]] = metas[i].item
+        artifacts[videoIndices[i]] = orderedVideoItems[i]
       }
     }
 
-    if (!videoIndices.some((idx) => artifacts[idx].primary)) {
-      artifacts[videoIndices[0]].primary = true
-    }
+    artifacts[videoIndices[0]].primary = true
   }
 
   return artifacts
@@ -391,20 +428,25 @@ export const createRunnerSession = async ({
       }catch{ /* Navigation may be detached before the event is delivered. */ }
     })
     const video = page.video()
+    const pageVideos: Array<Awaited<ReturnType<Page["video"]>>> = []
+    if (video) pageVideos.push(video)
     await phase(`浏览器页面就绪（耗时 ${sinceStart()}），建立实时预览推流…`)
     const liveStream = await createCdpLiveStreamer(page, onLiveViewportEvent)
-    // 脚本/站点新开标签或弹窗时，把实时预览切到最新页，否则前端只会停在旧页冻住；
-    // 该活动页若被关闭，再切回仍存活的最后一个页面。
-    if (liveStream) {
-      context.on("page", (opened) => {
+    // 记录新开标签/弹窗的 video 句柄（按创建顺序，用于归档合并），并同步切换实时预览到最新页。
+    context.on("page", (opened) => {
+      if (shouldRecordVideo) {
+        const openedVideo = opened.video()
+        if (openedVideo) pageVideos.push(openedVideo)
+      }
+      if (liveStream) {
         void liveStream.rebind(opened)
         opened.on("close", () => {
           const survivors = context.pages().filter((candidate) => !candidate.isClosed())
           const fallback = survivors[survivors.length - 1]
           if (fallback) void liveStream.rebind(fallback)
         })
-      })
-    }
+      }
+    })
 
     const initialUrl = landingUrl && landingUrl.trim() ? landingUrl : run.testBaseUrl
     const initialUrlLabel = landingUrl && landingUrl !== run.testBaseUrl
@@ -433,6 +475,7 @@ export const createRunnerSession = async ({
       context,
       page,
       video,
+      pageVideos,
       liveStream,
       traceEnabled: shouldTrace,
       persistent,
@@ -581,7 +624,12 @@ export const finalizeRunnerSession = async ({
     }
   }
 
-  run.artifacts = await collectRunArtifacts(run.id, session.runDir, discardMediaOnPass ? undefined : session.video)
+  run.artifacts = await collectRunArtifacts(
+    run.id,
+    session.runDir,
+    discardMediaOnPass ? undefined : session.video,
+    discardMediaOnPass ? undefined : session.pageVideos,
+  )
 
   run.status = "passed"
   run.finishedAt = now()
@@ -621,7 +669,7 @@ export const failRunnerSession = async (
   }
   await session.liveStream?.stop().catch(() => undefined)
   await closeSessionBrowser(session)
-  run.artifacts = await collectRunArtifacts(run.id, session.runDir, session.video)
+  run.artifacts = await collectRunArtifacts(run.id, session.runDir, session.video, session.pageVideos)
   run.status = "failed"
   run.finishedAt = now()
   await onUpdate()

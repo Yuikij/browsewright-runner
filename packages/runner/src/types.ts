@@ -68,6 +68,8 @@ export interface RunnerSession {
   context: BrowserContext
   page: Page
   video: Awaited<ReturnType<Page["video"]>>
+  /** 按创建顺序记录当前 context 下所有页面的 video 句柄（主页面在前，弹窗/新标签页依次在后）。 */
+  pageVideos?: Array<Awaited<ReturnType<Page["video"]>>>
   /** 实时预览推流控制器：stop 释放、setDemand 按观众开关抓帧。 */
   liveStream?: LiveStreamController
   /** 是否开启了 tracing（决定 finalize 时是否调用 tracing.stop，避免未 start 即 stop 抛错）。 */

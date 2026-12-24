@@ -68,6 +68,7 @@ export interface RunArtifact {
   name: string
   url: string
   primary?: boolean
+  merged?: boolean
 }
 
 export interface LiveViewportState {
