@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, unlink, writeFile } from "node:fs/promises"
+import { access, mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises"
 import { basename, extname, join } from "node:path"
 import type { Browser, BrowserContext, Page } from "@playwright/test"
 import type { ExecutionRun, RunArtifact } from "@browsewright/shared"
@@ -103,6 +103,76 @@ const scanArtifacts = (runId: string, fileNames: string[]): RunArtifact[] =>
       return kind ? { kind, name: fileName, url: toPublicArtifactUrl(runId, fileName) } : null
     })
     .filter((item): item is RunArtifact => item !== null)
+
+const collectRunArtifacts = async (
+  runId: string,
+  runDir: string,
+  primaryVideo?: RunnerSession["video"],
+): Promise<RunArtifact[]> => {
+  const fileNames = await readdir(runDir).catch(() => [] as string[])
+  const artifacts = scanArtifacts(runId, fileNames)
+
+  let primaryVideoName: string | undefined
+  if (primaryVideo) {
+    const videoPath = await primaryVideo.path().catch(() => undefined)
+    if (videoPath) {
+      primaryVideoName = basename(videoPath)
+      if (!artifacts.find((item) => item.name === primaryVideoName)) {
+        artifacts.push({
+          kind: "video",
+          name: primaryVideoName,
+          url: toPublicArtifactUrl(runId, primaryVideoName),
+          primary: true,
+        })
+      }
+    }
+  }
+
+  const videoIndices: number[] = []
+  for (let i = 0; i < artifacts.length; i += 1) {
+    if (artifacts[i].kind === "video") {
+      videoIndices.push(i)
+    }
+  }
+
+  if (videoIndices.length > 0) {
+    for (const idx of videoIndices) {
+      if (primaryVideoName && artifacts[idx].name === primaryVideoName) {
+        artifacts[idx].primary = true
+      }
+    }
+
+    if (videoIndices.length > 1) {
+      const metas = await Promise.all(
+        videoIndices.map(async (idx) => {
+          const item = artifacts[idx]
+          const s = await stat(join(runDir, item.name)).catch(() => null)
+          return {
+            item,
+            isPrimary: Boolean(primaryVideoName && item.name === primaryVideoName),
+            size: s?.size ?? 0,
+            mtimeMs: s?.mtimeMs ?? 0,
+          }
+        }),
+      )
+      metas.sort((a, b) => {
+        if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1
+        if (a.size !== b.size) return b.size - a.size
+        if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs
+        return a.item.name.localeCompare(b.item.name)
+      })
+      for (let i = 0; i < videoIndices.length; i += 1) {
+        artifacts[videoIndices[i]] = metas[i].item
+      }
+    }
+
+    if (!videoIndices.some((idx) => artifacts[idx].primary)) {
+      artifacts[videoIndices[0]].primary = true
+    }
+  }
+
+  return artifacts
+}
 
 export const captureStepScreenshot = async (page: Page, runId: string, runDir: string, fileName: string) => {
   const path = join(runDir, fileName)
@@ -511,18 +581,7 @@ export const finalizeRunnerSession = async ({
     }
   }
 
-  const artifacts = await readdir(session.runDir)
-  run.artifacts = scanArtifacts(run.id, artifacts)
-
-  if (!discardMediaOnPass && session.video) {
-    const videoPath = await session.video.path().catch(() => undefined)
-    if (videoPath) {
-      const fileName = basename(videoPath)
-      if (!run.artifacts.find((item) => item.name === fileName)) {
-        run.artifacts.push({ kind: "video", name: fileName, url: toPublicArtifactUrl(run.id, fileName) })
-      }
-    }
-  }
+  run.artifacts = await collectRunArtifacts(run.id, session.runDir, discardMediaOnPass ? undefined : session.video)
 
   run.status = "passed"
   run.finishedAt = now()
@@ -562,8 +621,7 @@ export const failRunnerSession = async (
   }
   await session.liveStream?.stop().catch(() => undefined)
   await closeSessionBrowser(session)
-  const artifacts = await readdir(session.runDir).catch(() => [])
-  run.artifacts = scanArtifacts(run.id, artifacts)
+  run.artifacts = await collectRunArtifacts(run.id, session.runDir, session.video)
   run.status = "failed"
   run.finishedAt = now()
   await onUpdate()

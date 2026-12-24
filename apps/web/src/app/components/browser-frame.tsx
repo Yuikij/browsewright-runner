@@ -9,6 +9,7 @@ export type BrowserFrameProps = {
   url?: string
   viewport?: string
   replayVideoUrl?: string
+  replayVideos?: Array<{ url: string; name: string; primary?: boolean }>
   liveViewport?: LiveViewportState
   emptyText: string
   noCard?: boolean
@@ -31,6 +32,7 @@ export function BrowserFrame({
   url,
   viewport,
   replayVideoUrl,
+  replayVideos,
   liveViewport,
   emptyText,
   noCard = false,
@@ -52,6 +54,19 @@ export function BrowserFrame({
   const frameSizeRef = useRef<{ width?: number; height?: number }>({})
   const replayVideoRef = useRef<HTMLVideoElement | null>(null)
   const playbackRateRef = useRef<number>(1)
+  const [selectedVideoIndex, setSelectedVideoIndex] = useState(0)
+
+  const videos = replayVideos && replayVideos.length > 0
+    ? replayVideos
+    : replayVideoUrl
+      ? [{ url: replayVideoUrl, name: "", primary: true }]
+      : []
+  const videosKey = videos.map((v) => v.url).join("|")
+  useEffect(() => {
+    setSelectedVideoIndex(0)
+  }, [videosKey])
+  const safeVideoIndex = selectedVideoIndex < videos.length ? selectedVideoIndex : 0
+  const activeReplayVideoUrl = videos[safeVideoIndex]?.url
 
   const handleVideoLoadedMetadata = useCallback((e: React.SyntheticEvent<HTMLVideoElement>) => {
     if (playbackRateRef.current !== 1) {
@@ -63,10 +78,16 @@ export function BrowserFrame({
     playbackRateRef.current = e.currentTarget.playbackRate
   }, [])
 
+  const handleVideoEnded = useCallback(() => {
+    if (safeVideoIndex === 0) {
+      onReplayEnded?.()
+    }
+  }, [safeVideoIndex, onReplayEnded])
+
   useEffect(() => {
-    if (!replayVideoUrl || !replayVideoRef.current) return
+    if (!activeReplayVideoUrl || !replayVideoRef.current) return
     void replayVideoRef.current.play().catch(() => undefined)
-  }, [replayVideoUrl, isFullscreen])
+  }, [activeReplayVideoUrl, isFullscreen])
 
   const drawFrame = useCallback((image: HTMLImageElement) => {
     for (const canvas of [inlineCanvasRef.current, fullscreenCanvasRef.current]) {
@@ -177,8 +198,36 @@ export function BrowserFrame({
   }
 
   const hasLiveVideo = Boolean(liveViewport?.status === "live" || liveViewport?.status === "connecting")
-  const hasReplayVideo = Boolean(replayVideoUrl)
+  const hasReplayVideo = Boolean(activeReplayVideoUrl)
   const hasViewportImage = Boolean(viewport)
+
+  const videoSwitcher = !hasLiveVideo && videos.length > 1 ? (
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 bg-secondary/20 px-4 py-2 text-xs">
+      <span className="text-[11px] text-muted-foreground mr-1">
+        {t("frame.videoCount", { count: videos.length })}
+      </span>
+      {videos.map((video, idx) => {
+        const selected = idx === safeVideoIndex
+        const label = idx === 0 || video.primary ? t("frame.videoMain") : t("frame.videoTab", { index: idx + 1 })
+        return (
+          <button
+            key={video.url}
+            type="button"
+            aria-pressed={selected}
+            title={video.name || label}
+            onClick={() => setSelectedVideoIndex(idx)}
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors cursor-pointer ${
+              selected
+                ? "border-primary bg-primary/10 text-primary font-semibold"
+                : "border-border/60 bg-background text-muted-foreground hover:text-foreground hover:bg-secondary/40"
+            }`}
+          >
+            {label}
+          </button>
+        )
+      })}
+    </div>
+  ) : null
 
   const livePlaceholder = (
     <div className="flex flex-col items-center justify-center gap-3 px-6 py-10 text-center text-muted-foreground max-w-lg">
@@ -210,6 +259,7 @@ export function BrowserFrame({
           <span className="material-symbols-outlined text-sm">fullscreen</span>
         </button>
       </div>
+      {videoSwitcher}
       <div className={`flex items-center justify-center bg-slate-100/80 dark:bg-slate-950/60 p-4 ${contentClassName || "min-h-[18rem]"}`}>
         {hasLiveVideo ? (
           <>
@@ -226,16 +276,16 @@ export function BrowserFrame({
         ) : hasReplayVideo ? (
           isFullscreen ? null : (
             <video
-              key={replayVideoUrl}
+              key={activeReplayVideoUrl}
               ref={replayVideoRef}
               autoPlay
               controls
               playsInline
-              onEnded={onReplayEnded}
+              onEnded={handleVideoEnded}
               onLoadedMetadata={handleVideoLoadedMetadata}
               onRateChange={handleVideoRateChange}
               className={`rounded-xl border border-border transition-all duration-200 ${imageClassName || "max-h-[22rem] w-full object-contain"}`}
-              src={resolveUrl(replayVideoUrl)}
+              src={resolveUrl(activeReplayVideoUrl)}
             />
           )
         ) : hasViewportImage ? (
@@ -284,6 +334,11 @@ export function BrowserFrame({
       </div>
 
       {/* Content area: maximized view */}
+      {!hasLiveVideo && videos.length > 1 ? (
+        <div className="mb-3 shrink-0 overflow-hidden rounded-xl border border-border/40">
+          {videoSwitcher}
+        </div>
+      ) : null}
       <div className="flex-1 flex items-center justify-center overflow-auto min-h-0 relative p-4 bg-slate-100/50 dark:bg-slate-900/30 rounded-2xl border border-border/40">
         {fullscreenExtras ? (
           <div className="absolute top-4 left-4 right-4 z-10 flex justify-center pointer-events-none">
@@ -304,16 +359,16 @@ export function BrowserFrame({
           </>
         ) : hasReplayVideo ? (
           <video
-            key={replayVideoUrl}
+            key={activeReplayVideoUrl}
             ref={replayVideoRef}
             autoPlay
             controls
             playsInline
-            onEnded={onReplayEnded}
+            onEnded={handleVideoEnded}
             onLoadedMetadata={handleVideoLoadedMetadata}
             onRateChange={handleVideoRateChange}
             className="max-h-full max-w-full object-contain rounded-xl border border-border/60"
-            src={resolveUrl(replayVideoUrl)}
+            src={resolveUrl(activeReplayVideoUrl)}
           />
         ) : hasViewportImage ? (
           <img

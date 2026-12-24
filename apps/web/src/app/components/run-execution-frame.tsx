@@ -9,11 +9,15 @@ import { isRunActive, ShellTerminal, shellCommandsForRun } from "./shell-termina
 export function RunExecutionFrame({ run, ...browser }: BrowserFrameProps & { run?: ExecutionRun | null }) {
   const [selection, setSelection] = useState<{ runId: string; view: "browser" | "shell" }>()
   if (!run) return <BrowserFrame {...browser} />
+  const replayVideos = browser.replayVideos ?? run.artifacts
+    .filter((artifact) => artifact.kind === "video" && artifact.url)
+    .map((artifact) => ({ url: artifact.url, name: artifact.name, primary: artifact.primary }))
+  const browserProps: BrowserFrameProps = { ...browser, replayVideos }
   const commands = shellCommandsForRun(run)
   const active = isRunActive(run)
   const shellOnly = run.testBaseUrl === "about:blank" && (commands.length > 0 || run.steps.some((step) => step.kind === "target" && step.title === "执行 Shell 脚本"))
   const hasShell = commands.length > 0 || (shellOnly && active)
-  if (!hasShell) return <BrowserFrame {...browser} />
+  if (!hasShell) return <BrowserFrame {...browserProps} />
 
   const showTerminal = selection?.runId === run.id
     ? selection.view === "shell"
@@ -26,7 +30,7 @@ export function RunExecutionFrame({ run, ...browser }: BrowserFrameProps & { run
           return <button key={view} type="button" aria-pressed={selected} onClick={() => setSelection({ runId: run.id, view })} className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${selected ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><Icon size={14} />{title}</button>
         })}
       </div>
-      {showTerminal ? <ShellTerminal key={run.id} run={run} commands={commands} /> : <BrowserFrame {...browser} />}
+      {showTerminal ? <ShellTerminal key={run.id} run={run} commands={commands} /> : <BrowserFrame {...browserProps} />}
     </div>
   )
 }

@@ -1,8 +1,11 @@
+import { statSync } from "node:fs"
+import { join } from "node:path"
 import type {
   AuthProfile,
   ExecutionRun,
   Module,
   Project,
+  RunArtifact,
   ScheduleTrigger,
   ScriptArtifact,
   Task,
@@ -16,6 +19,45 @@ import type {
 } from "@browsewright/shared"
 import { parseJson } from "./shared.js"
 import { decryptStoredText } from "./secrets.js"
+import { artifactsDir } from "../services/common.js"
+
+const normalizeRunArtifacts = (runId: string, artifacts: RunArtifact[]): RunArtifact[] => {
+  const videoIndices: number[] = []
+  for (let i = 0; i < artifacts.length; i += 1) {
+    if (artifacts[i].kind === "video") {
+      videoIndices.push(i)
+    }
+  }
+  if (videoIndices.length <= 1 || videoIndices.some((idx) => artifacts[idx].primary)) {
+    return artifacts
+  }
+
+  const metas = videoIndices.map((idx) => {
+    const item = artifacts[idx]
+    let size = 0
+    let mtimeMs = 0
+    try {
+      const s = statSync(join(artifactsDir, runId, item.name))
+      size = s.size
+      mtimeMs = s.mtimeMs
+    } catch {
+      size = 0
+      mtimeMs = 0
+    }
+    return { item, size, mtimeMs }
+  })
+  metas.sort((a, b) => {
+    if (a.size !== b.size) return b.size - a.size
+    if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs
+    return a.item.name.localeCompare(b.item.name)
+  })
+
+  const next = artifacts.slice()
+  for (let i = 0; i < videoIndices.length; i += 1) {
+    next[videoIndices[i]] = i === 0 ? { ...metas[i].item, primary: true } : metas[i].item
+  }
+  return next
+}
 
 export interface ProjectRow {
   id: string
@@ -301,7 +343,7 @@ export const mapRun = (row: RunRow): ExecutionRun => ({
   runtimeOutputs: parseJson(row.runtime_outputs, undefined as ExecutionRun["runtimeOutputs"]),
   logs: parseJson(row.logs, [] as string[]),
   steps: parseJson(row.steps, [] as ExecutionRun["steps"]),
-  artifacts: parseJson(row.artifacts, [] as ExecutionRun["artifacts"]),
+  artifacts: normalizeRunArtifacts(row.id, parseJson(row.artifacts, [] as ExecutionRun["artifacts"])),
   testBaseUrl: row.test_base_url ?? "",
 })
 
@@ -353,7 +395,7 @@ export const mapUnifiedRun = (row: RunRow): UnifiedRun => ({
   testBaseUrl: row.test_base_url ?? "",
   logs: parseJson(row.logs, [] as string[]),
   steps: row.run_type === "step" ? parseJson(row.steps, [] as ExecutionRun["steps"]) : undefined,
-  artifacts: row.run_type === "step" ? parseJson(row.artifacts, [] as ExecutionRun["artifacts"]) : undefined,
+  artifacts: row.run_type === "step" ? normalizeRunArtifacts(row.id, parseJson(row.artifacts, [] as ExecutionRun["artifacts"])) : undefined,
   runtimeOutputs: parseJson(row.runtime_outputs, undefined as ExecutionRun["runtimeOutputs"]),
   apiResult: parseJson(row.api_result, undefined as ExecutionRun["apiResult"]),
   summary: row.run_type === "workflow" ? parseJson<UnifiedRunSummary | undefined>(row.summary_json, undefined) : undefined,

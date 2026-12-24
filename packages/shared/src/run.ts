@@ -67,6 +67,7 @@ export interface RunArtifact {
   kind: "trace" | "video" | "screenshot" | "report"
   name: string
   url: string
+  primary?: boolean
 }
 
 export interface LiveViewportState {
