@@ -92,8 +92,18 @@ class PersistentStore {
   constructor() {
     this.taskRunService.cancelRunCallback = (runId) => this.cancelRun(runId)
     this.runService.beforeLaunchBrowser = async ({ authProfileId, userDataDir }) => {
-      if (authProfileId) await this.playwrightBridge.releaseForAuthProfile(authProfileId)
-      if (userDataDir) await this.playwrightBridge.releaseByUserDataDir(userDataDir)
+      if (authProfileId) {
+        await this.playwrightBridge.releaseForAuthProfile(authProfileId)
+        await this.browserMcp.releaseForAuthProfile(authProfileId)
+      }
+      if (userDataDir) {
+        await this.playwrightBridge.releaseByUserDataDir(userDataDir)
+        await this.browserMcp.releaseByUserDataDir(userDataDir)
+      }
+    }
+    this.browserMcp.beforeLaunchAuthProfile = async ({ authProfileId, userDataDir }) => {
+      await this.playwrightBridge.releaseForAuthProfile(authProfileId)
+      await this.playwrightBridge.releaseByUserDataDir(userDataDir)
     }
     this.reapStaleTasks()
     this.scheduleTemporaryRunCleanup()

@@ -56,11 +56,13 @@ const run = async () => {
 
   // Local test HTML server so we don't depend on external internet
   const fixtureServer = createHttpServer((req, res) => {
+    const cookieHeader = req.headers.cookie ?? ""
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
     res.end(`<!doctype html><html><head><title>BW Test Page</title></head>
       <body style="font-family:sans-serif;padding:40px">
         <h1>Hello Browsewright</h1>
         <p>Live Browser MCP verification fixture.</p>
+        <div id="cookie">COOKIE:${cookieHeader}</div>
         <input id="name" placeholder="Your name" />
         <button id="btn" onclick="document.getElementById('out').textContent='Hi '+document.getElementById('name').value">Greet</button>
         <div id="out"></div>
@@ -247,13 +249,17 @@ const run = async () => {
       "performance_start_trace",
       "performance_stop_trace",
       "get_live_view_url",
+      "list_auth_profiles",
+      "use_auth_profile",
     ]) {
       assert.ok(toolNames.has(required), `Missing required tool: ${required}`)
     }
     const snapTool = tools.find((t) => t.name === "take_snapshot")
     const shotTool = tools.find((t) => t.name === "take_screenshot")
+    const listProfilesTool = tools.find((t) => t.name === "list_auth_profiles")
     assert.equal(snapTool.annotations?.readOnlyHint, true)
     assert.equal(shotTool.annotations?.readOnlyHint, true)
+    assert.equal(listProfilesTool.annotations?.readOnlyHint, true)
 
     // --- List pages to grab pageId (required by chrome-devtools-mcp 1.17+) ---
     const pagesRes = await mcpCall(21, "tools/call", { name: "list_pages", arguments: {} })
@@ -364,12 +370,166 @@ const run = async () => {
       })
     })
 
+    // --- Multi-Account Switching (list_auth_profiles + use_auth_profile) ---
+    const projectsRes = await (await fetch(`${baseUrl}/api/projects`)).json()
+    const projectId =
+      projectsRes.data?.[0]?.id ??
+      (
+        await (
+          await fetch(`${baseUrl}/api/projects`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "MCP Verify", description: "temp", testBaseUrl: fixtureUrl }),
+          })
+        ).json()
+      ).data.id
+
+    const seedProfile = async (name, cookieVal) => {
+      const created = await (
+        await fetch(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}/auth-profiles`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, url: fixtureUrl, usePersistentProfile: true }),
+        })
+      ).json()
+      const profileId = created.data.id
+      const storageStateJson = JSON.stringify({
+        cookies: [
+          {
+            name: "bw_acct",
+            value: cookieVal,
+            domain: "127.0.0.1",
+            path: "/",
+            httpOnly: false,
+            secure: false,
+            sameSite: "Lax",
+          },
+        ],
+        origins: [],
+      })
+      const imp = await fetch(`${baseUrl}/api/auth-profiles/${encodeURIComponent(profileId)}/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, storageStateJson, url: fixtureUrl, postLoginUrl: fixtureUrl }),
+      })
+      assert.equal(imp.status, 200, `Import state failed for ${name}`)
+      return profileId
+    }
+
+    await seedProfile("Account A", "alice")
+    await seedProfile("Account B", "bob")
+
+    const listProfilesRes = await mcpCall(8, "tools/call", {
+      name: "list_auth_profiles",
+      arguments: { projectId },
+    })
+    const listProfilesText = (listProfilesRes.result?.content ?? []).map((c) => c.text ?? "").join("\n")
+    assert.ok(!listProfilesRes.result?.isError, `list_auth_profiles error: ${listProfilesText}`)
+    assert.ok(!listProfilesText.includes("storageStateJson"), "list_auth_profiles leaked storageStateJson!")
+    assert.ok(!listProfilesText.includes("alice"), "list_auth_profiles leaked cookie value!")
+    const listProfilesJson = JSON.parse(listProfilesText)
+    assert.ok(listProfilesJson.profiles.some((p) => p.name === "Account A"))
+    assert.ok(listProfilesJson.profiles.some((p) => p.name === "Account B"))
+    console.log("13. list_auth_profiles (safe metadata, no cookie leak) OK")
+
+    // Switch to Account A
+    const switchA = await mcpCall(9, "tools/call", {
+      name: "use_auth_profile",
+      arguments: { name: "Account A" },
+    })
+    const switchAText = (switchA.result?.content ?? []).map((c) => c.text ?? "").join("\n")
+    assert.ok(!switchA.result?.isError, `use_auth_profile Account A failed: ${switchAText}`)
+    const liveMatchA = switchAText.match(/\/live\/(live_[A-Za-z0-9_-]+)/)
+    assert.ok(liveMatchA, `Missing liveToken after Account A switch: ${switchAText}`)
+    const tokenA = liveMatchA[1]
+    assert.equal(tokenA, liveToken, "Expected Account A switch to keep the exact same liveToken!")
+
+    const pagesA = await mcpCall(10, "tools/call", { name: "list_pages", arguments: {} })
+    const pageIdA = Number((pagesA.result?.content?.[0]?.text ?? "").match(/^(\d+):/m)?.[1])
+    const snapA = await mcpCall(11, "tools/call", { name: "take_snapshot", arguments: { pageId: pageIdA } })
+    const snapAText = (snapA.result?.content ?? []).map((c) => c.text ?? "").join("\n")
+    assert.ok(snapAText.includes("COOKIE:bw_acct=alice"), `Expected alice cookie in snapshot A, got: ${snapAText.slice(0, 400)}`)
+    console.log("14. use_auth_profile Account A (bw_acct=alice, same liveToken) OK")
+
+    // Open persistent /events and /stream WS BEFORE switching to Account B
+    const eventsSawEnded = { value: false }
+    let sawAccountBState = false
+    let eventsWs
+    let streamWs
+    let framesAfterSwitch = 0
+    let switchStarted = false
+
+    await new Promise((resolveOpen) => {
+      eventsWs = new WebSocket(`${wsBase}/api/browser-live/${tokenA}/events`)
+      eventsWs.addEventListener("message", (ev) => {
+        const msg = JSON.parse(String(ev.data))
+        if (msg.type === "ended") eventsSawEnded.value = true
+        if (msg.type === "state" && msg.data?.activeAuthProfile?.name === "Account B" && msg.data?.status === "live") {
+          sawAccountBState = true
+        }
+      })
+      eventsWs.addEventListener("open", () => resolveOpen())
+    })
+    await new Promise((resolveOpen) => {
+      streamWs = new WebSocket(`${wsBase}/api/browser-live/${tokenA}/stream`)
+      streamWs.binaryType = "arraybuffer"
+      streamWs.addEventListener("message", (ev) => {
+        if (switchStarted && ev.data instanceof ArrayBuffer) {
+          const bytes = new Uint8Array(ev.data)
+          if (bytes.length > 100 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+            framesAfterSwitch++
+          }
+        }
+      })
+      streamWs.addEventListener("open", () => resolveOpen())
+    })
+
+    // Switch to Account B while viewers remain connected!
+    switchStarted = true
+    const switchB = await mcpCall(12, "tools/call", {
+      name: "use_auth_profile",
+      arguments: { name: "Account B" },
+    })
+    const switchBText = (switchB.result?.content ?? []).map((c) => c.text ?? "").join("\n")
+    assert.ok(!switchB.result?.isError, `use_auth_profile Account B failed: ${switchBText}`)
+    const liveMatchB = switchBText.match(/\/live\/(live_[A-Za-z0-9_-]+)/)
+    assert.ok(liveMatchB && liveMatchB[1] === tokenA, "Expected Account B switch to preserve liveToken!")
+
+    // Wait briefly for state event and JPEG frame to arrive
+    const frameDeadline = Date.now() + 8_000
+    while (Date.now() < frameDeadline && (!sawAccountBState || framesAfterSwitch === 0)) {
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    eventsWs.close()
+    streamWs.close()
+    assert.equal(eventsSawEnded.value, false, "events WS must NOT emit 'ended' during profile switch!")
+    assert.equal(sawAccountBState, true, "events WS did not receive Account B live state!")
+    assert.ok(framesAfterSwitch > 0, "stream WS did not receive a fresh JPEG frame after switching to Account B!")
+
+    const pagesB = await mcpCall(13, "tools/call", { name: "list_pages", arguments: {} })
+    const pageIdB = Number((pagesB.result?.content?.[0]?.text ?? "").match(/^(\d+):/m)?.[1])
+    const snapB = await mcpCall(14, "tools/call", { name: "take_snapshot", arguments: { pageId: pageIdB } })
+    const snapBText = (snapB.result?.content ?? []).map((c) => c.text ?? "").join("\n")
+    assert.ok(snapBText.includes("COOKIE:bw_acct=bob"), `Expected bob cookie in snapshot B, got: ${snapBText.slice(0, 400)}`)
+    assert.ok(!snapBText.includes("bw_acct=alice"), "Snapshot B still contains Account A cookie!")
+    console.log(`15. use_auth_profile Account B (bw_acct=bob, same liveToken, ${framesAfterSwitch} fresh frames, no WS ended) OK`)
+
+    // Reset to default anonymous profile
+    const switchDefault = await mcpCall(15, "tools/call", {
+      name: "use_auth_profile",
+      arguments: { authProfileId: null },
+    })
+    assert.ok(!switchDefault.result?.isError, `Reset to default profile failed: ${JSON.stringify(switchDefault.result)}`)
+    const resetInfo = await (await fetch(`${baseUrl}/api/browser-live/${tokenA}`)).json()
+    assert.equal(resetInfo.data.activeAuthProfile, null)
+    console.log("16. use_auth_profile reset to default OK")
+
     // --- Stop session & verify 404 ---
     const stopRes = await fetch(`${baseUrl}/api/browser-mcp/stop`, { method: "POST" })
     assert.equal(stopRes.status, 200)
     const afterStop = await fetch(`${baseUrl}/api/browser-live/${liveToken}`)
     assert.equal(afterStop.status, 404)
-    console.log("13. Stop session & live token invalidation OK")
+    console.log("17. Stop session & live token invalidation OK")
 
     console.log("\nALL VERIFICATION CHECKS PASSED!")
   } finally {

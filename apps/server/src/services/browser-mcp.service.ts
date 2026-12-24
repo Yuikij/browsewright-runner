@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { createServer as createNetServer } from "node:net"
 import { dirname, join } from "node:path"
@@ -11,8 +11,14 @@ import {
   ToolListChangedNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js"
 import { chromium as playwrightChromium, type Browser, type BrowserContext, type Frame, type Page } from "@playwright/test"
-import { createCdpLiveStreamer, type LiveStreamController } from "@browsewright/runner"
+import {
+  applyStorageStateToPersistentContext,
+  createCdpLiveStreamer,
+  waitForProfileDirFree,
+  type LiveStreamController,
+} from "@browsewright/runner"
 import type {
+  AuthProfile,
   BrowserMcpActionEntry,
   BrowserMcpConfig,
   BrowserMcpLiveSessionInfo,
@@ -25,12 +31,14 @@ import { log } from "../log.js"
 import { validateLocalCdpUrl } from "./cdp-import.js"
 import {
   buildBrowserToolCatalog,
+  LIST_AUTH_PROFILES_TOOL_NAME,
   LIVE_VIEW_TOOL_NAME,
+  USE_AUTH_PROFILE_TOOL_NAME,
   type BrowserMcpTool,
   type UpstreamToolDescriptor,
 } from "./browser-mcp-catalog.js"
 import { BrowserMcpError, confineArguments } from "./browser-mcp-policy.js"
-import { appOrigin, createId, dataDir } from "./common.js"
+import { appOrigin, createId, dataDir, resolvePersistentProfileDir } from "./common.js"
 
 const SETTING_KEY = "browser_mcp_config"
 const WINDOW_SIZE = { width: 1440, height: 960 }
@@ -74,7 +82,7 @@ export interface BrowserMcpInteraction {
 }
 
 interface CacheFile {
-  version: 1
+  version: 2
   key: string
   tools: BrowserMcpTool[]
 }
@@ -84,6 +92,9 @@ interface SessionRuntime {
   liveToken: string
   cdpUrl: string
   externalCdp: boolean
+  authProfileId: string | null
+  authProfileName: string | null
+  userDataDir?: string
   browser: Browser | null
   context: BrowserContext
   activePage: Page | null
@@ -236,10 +247,14 @@ export class BrowserMcpService {
 
   private session: SessionRuntime | null = null
   private starting: Promise<SessionRuntime> | null = null
+  private lifecycleQueue: Promise<unknown> = Promise.resolve()
   private toolsCache: BrowserMcpTool[] | null = null
   private lastError?: string
   private generation = 0
   private lastPublicOrigin = appOrigin.replace(/\/+$/, "")
+
+  /** Optional hook to release competing browser bridges (e.g. PlaywrightBridge) before opening a persistent auth profile dir. */
+  public beforeLaunchAuthProfile?: (info: { authProfileId: string; userDataDir: string }) => Promise<void>
 
   private readonly liveSubscribers = new Map<string, Set<(chunk: Uint8Array) => void>>()
   private readonly eventSubscribers = new Map<
@@ -251,6 +266,24 @@ export class BrowserMcpService {
     mkdirSync(this.scratchDir, { recursive: true })
     const timer = setInterval(() => this.reapIdleIfNeeded(), 60_000)
     timer.unref?.()
+  }
+
+  private runLifecycle<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.lifecycleQueue.catch(() => undefined).then(task)
+    this.lifecycleQueue = next.catch(() => undefined)
+    return next
+  }
+
+  public async releaseForAuthProfile(authProfileId: string): Promise<void> {
+    if (this.session?.authProfileId === authProfileId) {
+      await this.stop()
+    }
+  }
+
+  public async releaseByUserDataDir(userDataDir: string): Promise<void> {
+    if (this.session?.userDataDir && this.session.userDataDir === userDataDir) {
+      await this.stop()
+    }
   }
 
   // ---- Config -------------------------------------------------------------
@@ -366,6 +399,55 @@ export class BrowserMcpService {
     }
     const effectiveOrigin = (opts.publicOrigin || this.lastPublicOrigin || appOrigin).replace(/\/+$/, "")
 
+    // list_auth_profiles does NOT require launching Chromium
+    if (name === LIST_AUTH_PROFILES_TOOL_NAME) {
+      const projectIdFilter = typeof args.projectId === "string" && args.projectId.trim() ? args.projectId.trim() : undefined
+      const queryFilter = typeof args.query === "string" && args.query.trim() ? args.query.trim().toLowerCase() : undefined
+      const projectNames = new Map(this.db.listProjects().map((p) => [p.id, p.name]))
+      const profiles = this.db
+        .listAllAuthProfiles()
+        .filter((p) => {
+          if (projectIdFilter && p.projectId !== projectIdFilter) return false
+          if (queryFilter) {
+            const hay = `${p.name} ${p.description ?? ""} ${p.url ?? ""} ${p.postLoginUrl ?? ""}`.toLowerCase()
+            if (!hay.includes(queryFilter)) return false
+          }
+          return true
+        })
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          description: p.description ?? undefined,
+          projectId: p.projectId,
+          projectName: projectNames.get(p.projectId) ?? undefined,
+          url: p.url,
+          postLoginUrl: p.postLoginUrl ?? p.postLoginUrlOverride ?? p.postLoginUrlAuto ?? p.url,
+          hasSavedState: Boolean(p.storageStateJson),
+          usePersistentProfile: p.usePersistentProfile !== false,
+          needsStealth: Boolean(p.needsStealth),
+          lastRefreshedAt: p.lastRefreshedAt ?? undefined,
+        }))
+
+      const activeAuthProfile = this.session?.authProfileId
+        ? { id: this.session.authProfileId, name: this.session.authProfileName ?? this.session.authProfileId }
+        : null
+
+      return {
+        isError: false,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ activeAuthProfile, profiles }, null, 2),
+          },
+        ],
+      }
+    }
+
+    // use_auth_profile switches Chromium profile while keeping the same Live View token/streams alive
+    if (name === USE_AUTH_PROFILE_TOOL_NAME) {
+      return this.handleUseAuthProfile(args, cfg, effectiveOrigin)
+    }
+
     const session = await this.ensureSession(effectiveOrigin)
     session.publicOrigin = effectiveOrigin
     session.lastActivityAt = Date.now()
@@ -387,6 +469,7 @@ export class BrowserMcpService {
                 status: info.status,
                 activeUrl: info.activeUrl,
                 activeTitle: info.activeTitle,
+                activeAuthProfile: info.activeAuthProfile ?? null,
                 pages: info.pages,
                 allowTakeover: info.allowTakeover,
               },
@@ -468,6 +551,181 @@ export class BrowserMcpService {
     }
   }
 
+  private async handleUseAuthProfile(
+    args: Record<string, unknown>,
+    cfg: BrowserMcpConfig,
+    effectiveOrigin: string,
+  ): Promise<BrowserMcpCallResult> {
+    if (cfg.mode === "cdp") {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: 'BROWSER_PROFILE_UNSUPPORTED: Switching auth profiles requires Managed Chromium mode (mode="managed").',
+          },
+        ],
+      }
+    }
+
+    let targetProfile: AuthProfile | null = null
+    const rawId = args.authProfileId
+    const rawName = typeof args.name === "string" ? args.name.trim() : ""
+
+    if (
+      rawId === null ||
+      rawId === "" ||
+      (!rawId && (rawName.toLowerCase() === "default" || rawName.toLowerCase() === "none"))
+    ) {
+      targetProfile = null
+    } else if (typeof rawId === "string" && rawId.trim()) {
+      const found = this.db.getAuthProfile(rawId.trim())
+      if (!found) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `AUTH_PROFILE_NOT_FOUND: No saved auth profile with id "${rawId.trim()}". Call list_auth_profiles to see available profiles.`,
+            },
+          ],
+        }
+      }
+      targetProfile = found
+    } else if (rawName) {
+      const all = this.db.listAllAuthProfiles()
+      const lower = rawName.toLowerCase()
+      const exact = all.filter((p) => p.name.toLowerCase() === lower)
+      const matches = exact.length > 0 ? exact : all.filter((p) => p.name.toLowerCase().includes(lower))
+      if (matches.length === 0) {
+        const available = all.map((p) => `${p.name} (${p.id})`).join(", ") || "(none)"
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `AUTH_PROFILE_NOT_FOUND: No saved auth profile matching "${rawName}". Available: ${available}`,
+            },
+          ],
+        }
+      }
+      if (matches.length > 1) {
+        const candidates = matches.map((p) => `${p.name} (${p.id})`).join(", ")
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `AUTH_PROFILE_AMBIGUOUS: Multiple profiles match "${rawName}". Specify authProfileId. Candidates: ${candidates}`,
+            },
+          ],
+        }
+      }
+      targetProfile = matches[0]
+    } else {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: "INVALID_ARGUMENTS: Provide authProfileId (string or null to reset) or name.",
+          },
+        ],
+      }
+    }
+
+    const shouldNavigate = args.navigate !== false
+
+    return this.runLifecycle(async () => {
+      const existing = this.session
+      const preservedToken = existing?.liveToken
+      const preservedActions = existing ? [...existing.recentActions] : []
+      const preservedStartedAt = existing?.startedAt
+      const targetLabel = targetProfile ? targetProfile.name : "default"
+
+      const action: BrowserMcpActionEntry = {
+        id: createId("bact"),
+        tool: USE_AUTH_PROFILE_TOOL_NAME,
+        target: targetLabel,
+        status: "running",
+        startedAt: new Date().toISOString(),
+      }
+      preservedActions.unshift(action)
+      if (preservedActions.length > MAX_ACTIONS) preservedActions.length = MAX_ACTIONS
+      const startedMs = Date.now()
+
+      if (existing) {
+        // Bump generation BEFORE tearing down so existing.client.onclose does not schedule a stale stop()
+        this.generation++
+        // Keep liveToken, liveSubscribers, and eventSubscribers intact so connected viewers never drop!
+        existing.status = "starting"
+        existing.authProfileId = targetProfile?.id ?? null
+        existing.authProfileName = targetProfile?.name ?? null
+        existing.recentActions = preservedActions
+        this.broadcastState(existing)
+        await this.teardownSessionRuntime(existing)
+        this.session = null
+      }
+
+      try {
+        const nextSession = await this.startSession({
+          authProfile: targetProfile,
+          preserveLiveToken: preservedToken,
+          preserveActions: preservedActions,
+          preserveStartedAt: preservedStartedAt,
+          publicOrigin: effectiveOrigin,
+          navigateUrl: shouldNavigate
+            ? targetProfile?.postLoginUrl || targetProfile?.postLoginUrlOverride || targetProfile?.postLoginUrlAuto || targetProfile?.url
+            : undefined,
+        })
+        nextSession.liveLinkAnnounced = true
+        action.durationMs = Date.now() - startedMs
+        action.status = "ok"
+        this.broadcastState(nextSession)
+
+        const liveUrl = `${effectiveOrigin}/live/${nextSession.liveToken}`
+        const activeAuthProfile = nextSession.authProfileId
+          ? { id: nextSession.authProfileId, name: nextSession.authProfileName ?? nextSession.authProfileId }
+          : null
+        return {
+          isError: false,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  ok: true,
+                  activeAuthProfile,
+                  url: nextSession.activeUrl,
+                  title: nextSession.activeTitle,
+                  liveUrl,
+                  note: "Switched browser profile. Previous pageId values were reset; call list_pages to get current page IDs.",
+                },
+                null,
+                2,
+              ),
+            },
+            {
+              type: "text",
+              text: `\n[Browsewright Live View: ${liveUrl}]`,
+            },
+          ],
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        if (preservedToken) {
+          this.broadcastEnded(preservedToken)
+          this.liveSubscribers.delete(preservedToken)
+          this.eventSubscribers.delete(preservedToken)
+        }
+        return {
+          isError: true,
+          content: [{ type: "text", text: message }],
+        }
+      }
+    })
+  }
+
   // ---- Lifecycle ----------------------------------------------------------
 
   public async ensureSession(publicOrigin?: string): Promise<SessionRuntime> {
@@ -477,17 +735,25 @@ export class BrowserMcpService {
       this.session.lastActivityAt = Date.now()
       return this.session
     }
-    if (this.session) {
-      await this.stop()
-    }
-    if (this.starting) {
-      return this.starting
-    }
-    const promise = this.startSession().finally(() => {
-      if (this.starting === promise) this.starting = null
+    return this.runLifecycle(async () => {
+      if (this.session && this.isSessionAlive(this.session)) {
+        this.session.lastActivityAt = Date.now()
+        return this.session
+      }
+      if (this.session) {
+        const stale = this.session
+        this.session = null
+        await this.teardownSessionRuntime(stale)
+        this.broadcastEnded(stale.liveToken)
+        this.liveSubscribers.delete(stale.liveToken)
+        this.eventSubscribers.delete(stale.liveToken)
+      }
+      const promise = this.startSession({ publicOrigin: this.lastPublicOrigin }).finally(() => {
+        if (this.starting === promise) this.starting = null
+      })
+      this.starting = promise
+      return promise
     })
-    this.starting = promise
-    return promise
   }
 
   public async startSessionManual(publicOrigin?: string): Promise<BrowserMcpLiveSessionInfo> {
@@ -496,18 +762,8 @@ export class BrowserMcpService {
     return this.buildLiveInfo(session, origin)
   }
 
-  public async stop(): Promise<void> {
-    this.generation++
-    const current = this.session
-    this.session = null
-    if (!current) return
-
+  private async teardownSessionRuntime(current: SessionRuntime): Promise<void> {
     current.status = "stopped"
-    const token = current.liveToken
-    this.broadcastEnded(token)
-    this.liveSubscribers.delete(token)
-    this.eventSubscribers.delete(token)
-
     await current.screencast?.stop().catch(() => undefined)
     await current.client.close().catch(() => undefined)
     await current.transport.close().catch(() => undefined)
@@ -520,16 +776,42 @@ export class BrowserMcpService {
     }
   }
 
-  private async startSession(): Promise<SessionRuntime> {
+  public async stop(): Promise<void> {
+    return this.runLifecycle(async () => {
+      this.generation++
+      const current = this.session
+      this.session = null
+      if (!current) return
+
+      const token = current.liveToken
+      this.broadcastEnded(token)
+      this.liveSubscribers.delete(token)
+      this.eventSubscribers.delete(token)
+      await this.teardownSessionRuntime(current)
+    })
+  }
+
+  private async startSession(opts?: {
+    authProfile?: AuthProfile | null
+    preserveLiveToken?: string
+    preserveActions?: BrowserMcpActionEntry[]
+    preserveStartedAt?: string
+    publicOrigin?: string
+    navigateUrl?: string
+  }): Promise<SessionRuntime> {
     const cfg = this.requireEnabled()
     const gen = ++this.generation
     this.lastError = undefined
     mkdirSync(this.scratchDir, { recursive: true })
 
+    const targetProfile = opts?.authProfile ?? null
+    const liveToken = opts?.preserveLiveToken || `live_${randomBytes(24).toString("base64url")}`
+
     let browser: Browser | null = null
-    let context: BrowserContext
+    let context: BrowserContext | undefined
     let cdpUrl: string
     let externalCdp = false
+    let userDataDir: string | undefined
 
     try {
       if (cfg.mode === "cdp") {
@@ -542,10 +824,26 @@ export class BrowserMcpService {
         browser = await playwrightChromium.connectOverCDP(cdpUrl, { timeout: 15_000 })
         context = browser.contexts()[0] ?? (await browser.newContext())
       } else {
-        mkdirSync(this.profileDir, { recursive: true })
+        if (targetProfile) {
+          if (targetProfile.usePersistentProfile !== false) {
+            userDataDir = resolvePersistentProfileDir(targetProfile.id)
+            mkdirSync(userDataDir, { recursive: true })
+            await this.beforeLaunchAuthProfile?.({ authProfileId: targetProfile.id, userDataDir })
+            await waitForProfileDirFree(userDataDir)
+          } else {
+            userDataDir = join(dataDir, "browser-mcp-ephemeral", targetProfile.id)
+            rmSync(userDataDir, { recursive: true, force: true })
+            mkdirSync(userDataDir, { recursive: true })
+          }
+        } else {
+          userDataDir = this.profileDir
+          mkdirSync(userDataDir, { recursive: true })
+        }
+
         const port = await allocateFreePort()
         cdpUrl = `http://127.0.0.1:${port}`
         const proxy = resolveProxy()
+        const useStealth = Boolean(cfg.stealth || targetProfile?.needsStealth)
         const launchArgs = [
           `--remote-debugging-port=${port}`,
           "--remote-debugging-address=127.0.0.1",
@@ -553,24 +851,29 @@ export class BrowserMcpService {
           ...localNetworkAccessArgs(),
           ...performanceArgs(),
         ]
-        const channel = cfg.stealth ? (process.env.BROWSER_CHANNEL ?? "chrome").trim() : undefined
+        const channel = useStealth ? (process.env.BROWSER_CHANNEL ?? "chrome").trim() : undefined
         const launchOptions = {
-          headless: cfg.stealth ? false : cfg.headless,
-          viewport: cfg.stealth ? null : WINDOW_SIZE,
+          headless: useStealth ? false : cfg.headless,
+          viewport: useStealth ? null : WINDOW_SIZE,
           ignoreHTTPSErrors: true,
           args: launchArgs,
           ...(proxy ? { proxy } : {}),
         }
         try {
           context = await chromium.launchPersistentContext(
-            this.profileDir,
+            userDataDir,
             channel ? { ...launchOptions, channel } : launchOptions,
           )
         } catch (err) {
           if (!channel) throw err
           log.warn("browser_mcp.channel_launch_fallback", { channel, error: err })
-          context = await chromium.launchPersistentContext(this.profileDir, launchOptions)
+          context = await chromium.launchPersistentContext(userDataDir, launchOptions)
         }
+
+        if (targetProfile) {
+          await applyStorageStateToPersistentContext(context, userDataDir, targetProfile.storageStateJson)
+        }
+
         await waitForCdpReady(cdpUrl, 15_000)
       }
 
@@ -579,6 +882,16 @@ export class BrowserMcpService {
       for (const stale of pages.slice(1)) {
         // Leave user's existing tabs untouched in external CDP mode
         if (!externalCdp) await stale.close().catch(() => undefined)
+      }
+
+      if (opts?.navigateUrl?.trim()) {
+        try {
+          await activePage.goto(opts.navigateUrl.trim(), { waitUntil: "domcontentloaded", timeout: 30_000 })
+        } catch (navErr) {
+          if (!(navErr instanceof Error && navErr.message.includes("interrupted by another navigation"))) {
+            log.warn("browser_mcp.profile_nav_failed", { url: opts.navigateUrl, error: navErr })
+          }
+        }
       }
 
       const { entryPath } = resolveChromeDevtoolsMcpEntry()
@@ -611,9 +924,12 @@ export class BrowserMcpService {
       const client = new Client({ name: "browsewright-browser-mcp", version: "0.2.0" }, { capabilities: {} })
       const session: SessionRuntime = {
         sessionId: createId("bmcp"),
-        liveToken: `live_${randomBytes(24).toString("base64url")}`,
+        liveToken,
         cdpUrl,
         externalCdp,
+        authProfileId: targetProfile?.id ?? null,
+        authProfileName: targetProfile?.name ?? null,
+        userDataDir,
         browser,
         context,
         activePage,
@@ -624,11 +940,11 @@ export class BrowserMcpService {
         viewport: { ...WINDOW_SIZE },
         activeUrl: activePage.url(),
         activeTitle: "",
-        recentActions: [],
-        startedAt: new Date().toISOString(),
+        recentActions: opts?.preserveActions ?? [],
+        startedAt: opts?.preserveStartedAt ?? new Date().toISOString(),
         lastActivityAt: Date.now(),
-        publicOrigin: this.lastPublicOrigin,
-        liveLinkAnnounced: false,
+        publicOrigin: opts?.publicOrigin || this.lastPublicOrigin,
+        liveLinkAnnounced: Boolean(opts?.preserveLiveToken),
         status: "starting",
       }
       this.ensurePageId(session, activePage)
@@ -699,6 +1015,7 @@ export class BrowserMcpService {
       log.info("browser_mcp.started", {
         sessionId: session.sessionId,
         mode: cfg.mode,
+        authProfileId: session.authProfileId,
         cdpUrl,
         pid: session.upstreamPid,
         tools: this.toolsCache?.length ?? 0,
@@ -707,6 +1024,8 @@ export class BrowserMcpService {
     } catch (err) {
       if (externalCdp) {
         await browser?.close().catch(() => undefined)
+      } else {
+        await context?.close().catch(() => undefined)
       }
       this.lastError = err instanceof Error ? err.message : String(err)
       throw err
@@ -1018,6 +1337,9 @@ export class BrowserMcpService {
       pages,
       allowTakeover: this.getConfig().allowTakeover,
       viewerCount: this.liveSubscribers.get(session.liveToken)?.size ?? 0,
+      activeAuthProfile: session.authProfileId
+        ? { id: session.authProfileId, name: session.authProfileName ?? session.authProfileId }
+        : null,
       recentActions: [...session.recentActions],
       startedAt: session.startedAt,
       lastActivityAt: new Date(session.lastActivityAt).toISOString(),
@@ -1074,7 +1396,7 @@ export class BrowserMcpService {
     try {
       if (!existsSync(this.cacheFile)) return null
       const parsed = JSON.parse(readFileSync(this.cacheFile, "utf8")) as CacheFile
-      if (parsed.version === 1 && parsed.key === this.cacheKey(cfg) && Array.isArray(parsed.tools)) {
+      if (parsed.version === 2 && parsed.key === this.cacheKey(cfg) && Array.isArray(parsed.tools)) {
         return parsed.tools
       }
     } catch {
@@ -1088,7 +1410,7 @@ export class BrowserMcpService {
       const tmp = `${this.cacheFile}.${process.pid}.tmp`
       writeFileSync(
         tmp,
-        JSON.stringify({ version: 1, key: this.cacheKey(cfg), tools } satisfies CacheFile),
+        JSON.stringify({ version: 2, key: this.cacheKey(cfg), tools } satisfies CacheFile),
         "utf8",
       )
       renameSync(tmp, this.cacheFile)

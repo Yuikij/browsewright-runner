@@ -20,6 +20,13 @@ export class AuthProfileRepository {
     return rows.map(mapAuthProfile)
   }
 
+  public listAll(): AuthProfile[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM auth_profiles ORDER BY updated_at DESC`)
+      .all() as unknown as AuthProfileRow[]
+    return rows.map(mapAuthProfile)
+  }
+
   /**
    * 创建或更新登录态元数据。
    * 注意：ON CONFLICT 更新绝不覆盖 storage_state_json / last_refreshed_at / post_login_url_*，

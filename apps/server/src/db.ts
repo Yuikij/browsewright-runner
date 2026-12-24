@@ -197,6 +197,10 @@ export class BrowsewrightDatabase {
     return this.authProfilesRepo.listByProjectId(projectId)
   }
 
+  listAllAuthProfiles(): AuthProfile[] {
+    return this.authProfilesRepo.listAll()
+  }
+
   getAuthProfile(profileId: string): AuthProfile | undefined {
     return this.authProfilesRepo.getById(profileId) ?? undefined
   }

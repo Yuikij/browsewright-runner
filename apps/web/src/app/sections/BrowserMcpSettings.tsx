@@ -207,6 +207,11 @@ export function BrowserMcpSettings() {
               <span className="text-xs text-muted-foreground">
                 {status.liveSession.viewerCount} {isEn ? "watching" : "观看中"}
               </span>
+              {status.liveSession.activeAuthProfile && (
+                <span className="inline-flex items-center rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300">
+                  {status.liveSession.activeAuthProfile.name}
+                </span>
+              )}
             </>
           ) : (
             <Button

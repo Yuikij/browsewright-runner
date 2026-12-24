@@ -38,6 +38,7 @@ export interface BrowserMcpLiveSessionInfo {
   pages: BrowserMcpPageInfo[]
   allowTakeover: boolean
   viewerCount: number
+  activeAuthProfile?: { id: string; name: string } | null
   recentActions: BrowserMcpActionEntry[]
   startedAt: string
   lastActivityAt: string

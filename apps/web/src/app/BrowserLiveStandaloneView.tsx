@@ -10,6 +10,7 @@ import {
   Minimize2,
   PanelRightClose,
   PanelRightOpen,
+  User,
   XCircle,
 } from "lucide-react"
 import { request } from "./api"
@@ -334,6 +335,19 @@ export function BrowserLiveStandaloneView({ token }: { token: string }) {
           </span>
           <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">Live</span>
           <span className="text-xs text-zinc-500">· {session?.viewerCount ?? 1} watching</span>
+          {session?.activeAuthProfile ? (
+            <span
+              className="ml-1 inline-flex items-center gap-1 rounded-full border border-violet-500/40 bg-violet-500/15 px-2 py-0.5 text-[11px] font-medium text-violet-200"
+              title={session.activeAuthProfile.id}
+            >
+              <User size={11} />
+              <span className="max-w-[140px] truncate">{session.activeAuthProfile.name}</span>
+            </span>
+          ) : (
+            <span className="ml-1 inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-zinc-800/70 px-2 py-0.5 text-[11px] text-zinc-400">
+              Default
+            </span>
+          )}
         </div>
 
         <form onSubmit={handleNavigate} className="flex min-w-[200px] flex-1 items-center gap-2">
@@ -444,6 +458,15 @@ export function BrowserLiveStandaloneView({ token }: { token: string }) {
             {takeover && (
               <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-950 shadow">
                 Manual control enabled — click, scroll, or type
+              </div>
+            )}
+            {session?.status === "starting" && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/75 text-xs text-zinc-200 backdrop-blur-sm">
+                <Loader2 className="animate-spin text-violet-400" size={20} />
+                <span>
+                  Switching browser profile
+                  {session.activeAuthProfile ? ` to ${session.activeAuthProfile.name}` : ""}…
+                </span>
               </div>
             )}
           </div>
