@@ -49,45 +49,31 @@ everything.
 
 ## Demo Showcase
 
-Three real end-to-end workflows recorded on a local Browsewright Runner instance. Click any poster to watch or download the 1080p MP4 (English & Chinese editions hosted on the [`demo-media` release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media)).
+Three real end-to-end workflows recorded on a local Browsewright Runner instance — click play directly below (hosted via GitHub attachments, full 1080p MP4 downloads also available on the [`demo-media` release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media)).
 
-<table>
-  <tr>
-    <td width="33%" align="center" valign="top">
-      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-en.mp4">
-        <img src="docs/assets/demo-case1-en.png" alt="Case 1: Website to REST API" width="100%" />
-      </a>
-      <br />
-      <strong>Case 1 · Website → REST API</strong>
-      <br />
-      <sub>Prompt an agent to build &amp; verify a parameterized live gold-price workflow, publish it as a REST endpoint, and invoke it from Postman.</sub>
-      <br />
-      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-en.mp4">EN MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-zh.mp4">中文 MP4</a></sub>
-    </td>
-    <td width="33%" align="center" valign="top">
-      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4">
-        <img src="docs/assets/demo-case2-en.png" alt="Case 2: Cross-Site Workflow to Notion" width="100%" />
-      </a>
-      <br />
-      <strong>Case 2 · Multi-Site → Notion + Cron</strong>
-      <br />
-      <sub>Scan Show HN → GitHub → write directly into a Notion form using your saved browser session (zero Notion API keys), scheduled daily at 09:00.</sub>
-      <br />
-      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4">EN MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4">中文 MP4</a></sub>
-    </td>
-    <td width="33%" align="center" valign="top">
-      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4">
-        <img src="docs/assets/demo-case3-en.png" alt="Case 3: ChatGPT Multi-Account Browser MCP" width="100%" />
-      </a>
-      <br />
-      <strong>Case 3 · ChatGPT Custom MCP + Multi-Account</strong>
-      <br />
-      <sub>Create a GitHub issue as Account A, switch live to Account B on the same <code>/live/...</code> stream to react &amp; comment, and click Take Over anytime.</sub>
-      <br />
-      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4">EN MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4">中文 MP4</a></sub>
-    </td>
-  </tr>
-</table>
+### Case 1 · Website → REST API
+
+Prompt an agent to build & verify a parameterized live gold-price workflow, publish it as a REST endpoint, and invoke it live from Hoppscotch/Postman.
+
+https://github.com/user-attachments/assets/a35d98d0-cda8-47ed-bbd6-670b9c572462
+
+Watch on [YouTube](https://youtu.be/VJkiz53dg8w) · [中文版视频 (Chinese)](https://github.com/user-attachments/assets/36aac693-97b3-47eb-a01d-38e94f993e8c) · [Download 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-en.mp4)
+
+### Case 2 · Multi-Site → Notion + Cron
+
+Scan Show HN → GitHub → write directly into a Notion form using your saved browser session (zero Notion API keys), scheduled daily at 09:00.
+
+https://github.com/user-attachments/assets/d9ca9f8d-839e-4f2d-aebd-908651b1dc50
+
+[中文版视频 (Chinese)](https://github.com/user-attachments/assets/7aef8532-458c-49a5-bb4f-2459dcb8b741) · [Download 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4)
+
+### Case 3 · ChatGPT Custom MCP + Multi-Account
+
+Create a GitHub issue as Account A, switch live to Account B on the same `/live/...` stream to react & comment, and click **Take Over** anytime for manual control.
+
+https://github.com/user-attachments/assets/be215ef4-a3b1-4812-8260-646607bc6421
+
+[中文版视频 (Chinese)](https://github.com/user-attachments/assets/bcdecdaa-2b7c-47df-9d0a-bdcd7fe7b8cd) · [Download 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4)
 
 ### Browser MCP & Live View (ChatGPT / Remote Agents)
 

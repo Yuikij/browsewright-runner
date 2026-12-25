@@ -38,45 +38,31 @@ Browsewright Runner 是 Browsewright 的本地执行节点。它在你自己的�
 
 ## 实机演示视频
 
-以下三个真实端到端案例均在本地 Browsewright Runner 上实机录制完成。点击封面即可观看或下载 1080p MP4（中英双语版本托管在 [`demo-media` Release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media)）。
+以下三个真实端到端案例均在本地 Browsewright Runner 上实机录制完成，可直接在线点击播放（同时保留 [`demo-media` Release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media) 供下载 1080p 原片）。
 
-<table>
-  <tr>
-    <td width="33%" align="center" valign="top">
-      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-zh.mp4">
-        <img src="docs/assets/demo-case1-zh.png" alt="案例 1：网页一键转 REST API" width="100%" />
-      </a>
-      <br />
-      <strong>案例 1 · 网页 → REST API</strong>
-      <br />
-      <sub>一句话让 Agent 探索页面、生成带参数校验的实时金价用例并发布为 REST API，在 Postman 里实时分屏调用。</sub>
-      <br />
-      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-zh.mp4">中文 MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-en.mp4">EN MP4</a></sub>
-    </td>
-    <td width="33%" align="center" valign="top">
-      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4">
-        <img src="docs/assets/demo-case2-zh.png" alt="案例 2：跨多网页采集写入 Notion" width="100%" />
-      </a>
-      <br />
-      <strong>案例 2 · 跨站采集 → Notion + 定时</strong>
-      <br />
-      <sub>扫描 Show HN → 抓取 GitHub 仓库元数据 → 复用本地浏览器登录态直写 Notion 表单（零 API Key），并挂载每日 09:00 Cron。</sub>
-      <br />
-      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4">中文 MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4">EN MP4</a></sub>
-    </td>
-    <td width="33%" align="center" valign="top">
-      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4">
-        <img src="docs/assets/demo-case3-zh.png" alt="案例 3：ChatGPT 自定义 MCP 多账号实机操控" width="100%" />
-      </a>
-      <br />
-      <strong>案例 3 · ChatGPT 自定义 MCP 多账号</strong>
-      <br />
-      <sub>用账号 A 创建 GitHub Issue，在同一条 <code>/live/...</code> 实时画面流上不断流切到账号 B 点赞回复，并支持一键 Take Over 人工接管。</sub>
-      <br />
-      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4">中文 MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4">EN MP4</a></sub>
-    </td>
-  </tr>
-</table>
+### 案例 1 · 网页 → REST API
+
+一句话让 Agent 探索页面、生成带参数校验的实时金价用例并发布为 REST API，在 Postman/Hoppscotch 里实时分屏调用。
+
+https://github.com/user-attachments/assets/36aac693-97b3-47eb-a01d-38e94f993e8c
+
+[English Video](https://github.com/user-attachments/assets/a35d98d0-cda8-47ed-bbd6-670b9c572462) · [YouTube (EN)](https://youtu.be/VJkiz53dg8w) · [下载 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-zh.mp4)
+
+### 案例 2 · 跨站采集 → Notion + 定时
+
+扫描 Show HN → 抓取 GitHub 仓库元数据 → 复用本地浏览器登录态直写 Notion 表单（零 API Key），并挂载每日 09:00 Cron。
+
+https://github.com/user-attachments/assets/7aef8532-458c-49a5-bb4f-2459dcb8b741
+
+[English Video](https://github.com/user-attachments/assets/d9ca9f8d-839e-4f2d-aebd-908651b1dc50) · [下载 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4)
+
+### 案例 3 · ChatGPT 自定义 MCP 多账号
+
+用账号 A 创建 GitHub Issue，在同一条 `/live/...` 实时画面流上不断流切到账号 B 点赞回复，并支持一键 **Take Over** 人工接管。
+
+https://github.com/user-attachments/assets/bcdecdaa-2b7c-47df-9d0a-bdcd7fe7b8cd
+
+[English Video](https://github.com/user-attachments/assets/be215ef4-a3b1-4812-8260-646607bc6421) · [下载 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4)
 
 ### Browser MCP 与实时画面（ChatGPT / 远程 Agent）
 
