@@ -90,7 +90,7 @@ export const USE_AUTH_PROFILE_TOOL_NAME = "use_auth_profile"
 export const LIVE_VIEW_TOOL: BrowserMcpTool = {
   name: LIVE_VIEW_TOOL_NAME,
   description:
-    "Return the real-time live view URL (/live/...) for the active Browsewright browser session, along with open tabs and the current page URL/title. Share this link with the user so they can watch or take over the browser in real time.",
+    "Return the live view URL (/live/...), open tabs, and current page metadata for the active browser session.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   annotations: {
     readOnlyHint: true,
@@ -103,7 +103,7 @@ export const LIVE_VIEW_TOOL: BrowserMcpTool = {
 export const LIST_AUTH_PROFILES_TOOL: BrowserMcpTool = {
   name: LIST_AUTH_PROFILES_TOOL_NAME,
   description:
-    "List saved Browsewright auth profiles (accounts/identities) with safe metadata only (no secrets or cookies), plus the currently active profile.",
+    "List saved browser profiles and their metadata, along with the currently active profile.",
   inputSchema: {
     type: "object",
     properties: {
@@ -123,7 +123,7 @@ export const LIST_AUTH_PROFILES_TOOL: BrowserMcpTool = {
 export const USE_AUTH_PROFILE_TOOL: BrowserMcpTool = {
   name: USE_AUTH_PROFILE_TOOL_NAME,
   description:
-    "Switch the live Browser MCP session into the selected saved account's persistent browser profile / saved login state without entering passwords, keeping the same Live View URL open. Note that existing pageId values reset after switching; call list_pages to get current page IDs.",
+    "Select a saved browser profile for the active Browser MCP session by authProfileId or name, or pass null to reset to the default profile. Returns the active profile metadata, page URL, and live view URL; page IDs are re-indexed after switching.",
   inputSchema: {
     type: "object",
     properties: {
@@ -137,7 +137,7 @@ export const USE_AUTH_PROFILE_TOOL: BrowserMcpTool = {
       },
       navigate: {
         type: "boolean",
-        description: "Navigate to the profile's saved postLoginUrl/url after switching (default true)",
+        description: "Navigate to the profile's configured URL after switching (default true)",
       },
     },
     additionalProperties: false,

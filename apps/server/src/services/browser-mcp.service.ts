@@ -699,7 +699,7 @@ export class BrowserMcpService {
                   url: nextSession.activeUrl,
                   title: nextSession.activeTitle,
                   liveUrl,
-                  note: "Switched browser profile. Previous pageId values were reset; call list_pages to get current page IDs.",
+                  note: "Browser profile switched; page IDs have been reset.",
                 },
                 null,
                 2,

@@ -47,6 +47,70 @@ everything.
 - **Self-host friendly** — optional authentication, multiple users, and at-rest
   encryption for stored secrets.
 
+## Demo Showcase
+
+Three real end-to-end workflows recorded on a local Browsewright Runner instance. Click any poster to watch or download the 1080p MP4 (English & Chinese editions hosted on the [`demo-media` release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media)).
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-en.mp4">
+        <img src="docs/assets/demo-case1-en.png" alt="Case 1: Website to REST API" width="100%" />
+      </a>
+      <br />
+      <strong>Case 1 · Website → REST API</strong>
+      <br />
+      <sub>Prompt an agent to build &amp; verify a parameterized live gold-price workflow, publish it as a REST endpoint, and invoke it from Postman.</sub>
+      <br />
+      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-en.mp4">EN MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-zh.mp4">中文 MP4</a></sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4">
+        <img src="docs/assets/demo-case2-en.png" alt="Case 2: Cross-Site Workflow to Notion" width="100%" />
+      </a>
+      <br />
+      <strong>Case 2 · Multi-Site → Notion + Cron</strong>
+      <br />
+      <sub>Scan Show HN → GitHub → write directly into a Notion form using your saved browser session (zero Notion API keys), scheduled daily at 09:00.</sub>
+      <br />
+      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4">EN MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4">中文 MP4</a></sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4">
+        <img src="docs/assets/demo-case3-en.png" alt="Case 3: ChatGPT Multi-Account Browser MCP" width="100%" />
+      </a>
+      <br />
+      <strong>Case 3 · ChatGPT Custom MCP + Multi-Account</strong>
+      <br />
+      <sub>Create a GitHub issue as Account A, switch live to Account B on the same <code>/live/...</code> stream to react &amp; comment, and click Take Over anytime.</sub>
+      <br />
+      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4">EN MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4">中文 MP4</a></sub>
+    </td>
+  </tr>
+</table>
+
+### Browser MCP & Live View (ChatGPT / Remote Agents)
+
+Expose `/mcp/browser` over HTTPS (e.g., via Cloudflare Tunnel) with built-in OAuth 2.1 pairing to connect ChatGPT or any remote MCP client directly to your local Runner:
+
+- **Isolated browser profiles** — call `list_auth_profiles` and `use_auth_profile` to switch between saved sessions cleanly without sharing credentials.
+- **Same-stream Live View (`/live/...`)** — watch every click, form fill, and profile switch alongside the real-time **Agent Activity** panel.
+- **Human-in-the-loop `Take Over`** — grab interactive mouse and keyboard control at any moment for logins, 2FA, or manual verification.
+
+<div align="center">
+  <img src="docs/assets/screenshot-live-view.png" alt="Browsewright dark Live View with Take Over and Agent Activity" width="880" />
+  <br />
+  <sub>Real-time <code>/live/...</code> viewer showing dual-account GitHub Issue collaboration, <code>Takeover Active</code> control, and the 16-step MCP activity log.</sub>
+</div>
+
+<br />
+
+<div align="center">
+  <img src="docs/assets/screenshot-browser-mcp.png" alt="Browsewright Browser MCP OAuth 2.1 settings" width="880" />
+  <br />
+  <sub>Settings → <strong>Browser MCP &amp; Live View (OAuth 2.1)</strong> with 41 tools, header redaction, managed Chromium, and a paired ChatGPT client.</sub>
+</div>
+
 ## Try the development build with an agent
 
 In an empty workspace, choose **Run example**. A browser checks three local orders, publishes `demo_orders`, and produces two separate files in Results, a CSV and an HTML report. The schedule starts paused. With authentication enabled, sign in to view artifacts.

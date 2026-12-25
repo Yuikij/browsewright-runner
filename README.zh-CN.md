@@ -36,6 +36,70 @@ Browsewright Runner 是 Browsewright 的本地执行节点。它在你自己的�
 - **独立或联网** —— 可完全独立运行；也可以用设备令牌注册到 Browsewright Cloud。
 - **适合自托管** —— 可选的登录认证、多用户，以及敏感数据的静态加密。
 
+## 实机演示视频
+
+以下三个真实端到端案例均在本地 Browsewright Runner 上实机录制完成。点击封面即可观看或下载 1080p MP4（中英双语版本托管在 [`demo-media` Release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media)）。
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-zh.mp4">
+        <img src="docs/assets/demo-case1-zh.png" alt="案例 1：网页一键转 REST API" width="100%" />
+      </a>
+      <br />
+      <strong>案例 1 · 网页 → REST API</strong>
+      <br />
+      <sub>一句话让 Agent 探索页面、生成带参数校验的实时金价用例并发布为 REST API，在 Postman 里实时分屏调用。</sub>
+      <br />
+      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-zh.mp4">中文 MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case1-web-to-api-en.mp4">EN MP4</a></sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4">
+        <img src="docs/assets/demo-case2-zh.png" alt="案例 2：跨多网页采集写入 Notion" width="100%" />
+      </a>
+      <br />
+      <strong>案例 2 · 跨站采集 → Notion + 定时</strong>
+      <br />
+      <sub>扫描 Show HN → 抓取 GitHub 仓库元数据 → 复用本地浏览器登录态直写 Notion 表单（零 API Key），并挂载每日 09:00 Cron。</sub>
+      <br />
+      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4">中文 MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4">EN MP4</a></sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4">
+        <img src="docs/assets/demo-case3-zh.png" alt="案例 3：ChatGPT 自定义 MCP 多账号实机操控" width="100%" />
+      </a>
+      <br />
+      <strong>案例 3 · ChatGPT 自定义 MCP 多账号</strong>
+      <br />
+      <sub>用账号 A 创建 GitHub Issue，在同一条 <code>/live/...</code> 实时画面流上不断流切到账号 B 点赞回复，并支持一键 Take Over 人工接管。</sub>
+      <br />
+      <sub><a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4">中文 MP4</a> · <a href="https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4">EN MP4</a></sub>
+    </td>
+  </tr>
+</table>
+
+### Browser MCP 与实时画面（ChatGPT / 远程 Agent）
+
+通过 HTTPS（例如 Cloudflare Tunnel）暴露 `/mcp/browser` 端点并开启内置 OAuth 2.1 配对，即可把 ChatGPT 或任意远程 MCP 客户端接到本地 Runner：
+
+- **多账号隔离 Profile**：通过 `list_auth_profiles` 与 `use_auth_profile` 在已保存的浏览器登录态之间切换，不暴露密码与 Cookie。
+- **不断流实时画面（`/live/...`）**：实时观看点击、填写与账号切换，右侧同步展示 **Agent Activity** 调用流。
+- **人工接管 `Take Over`**：遇到登录、二次验证或需要人工核对时，一键接管鼠标与键盘。
+
+<div align="center">
+  <img src="docs/assets/screenshot-live-view.png" alt="Browsewright 暗色实时画面与 Take Over 接管" width="880" />
+  <br />
+  <sub>实时 <code>/live/...</code> 页面展示双账号 GitHub Issue 协作、琥珀色 <code>Takeover Active</code> 接管态与完整 16 步 MCP 调用日志。</sub>
+</div>
+
+<br />
+
+<div align="center">
+  <img src="docs/assets/screenshot-browser-mcp.png" alt="Browsewright Browser MCP OAuth 2.1 配置" width="880" />
+  <br />
+  <sub>设置页中的 <strong>Browser MCP &amp; Live View (OAuth 2.1)</strong>：内置 41 个工具、请求头脱敏、托管 Chromium 及已配对的 ChatGPT 客户端。</sub>
+</div>
+
 ## 本地试用与 Agent 接入（开发版）
 
 空工作区选择「试跑订单示例」。浏览器在本机核对三行订单，自动发布 `demo_orders`，生成 CSV 和 HTML 报告。计划默认暂停。已有工作区可以直接从「自动化」进入流程和执行记录，或在「结果」查找文件。请先登录再访问受保护的报告链接。
