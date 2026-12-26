@@ -6,7 +6,7 @@
 
 # Browsewright Runner
 
-**AI-driven browser automation on your own machine — local web UI, one-line install, your data stays local.**
+**Turn any webpage into a typed REST API, Cron workflow, or multi-account Browser MCP — with Live View & human Take Over, 100% local.**
 
 [![Latest release](https://img.shields.io/github/v/release/Yuikij/browsewright-runner)](https://github.com/Yuikij/browsewright-runner/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -47,6 +47,19 @@ everything.
 - **Self-host friendly** — optional authentication, multiple users, and at-rest
   encryption for stored secrets.
 
+## Why Browsewright?
+
+Most browser automation tools either force an LLM to click step-by-step on every run (slow, flaky, expensive) or assume a single local browser session. Browsewright Runner bridges the gap between **AI exploration** and **production-grade deterministic execution**:
+
+| Capability | Browsewright Runner | Playwright / DevTools MCP | Browser Use / Stagehand | n8n / Zapier |
+| --- | --- | --- | --- | --- |
+| **Turn any webpage into a typed REST API** (Schema + `Idempotency-Key`) | ✅ Built-in | ❌ No | ❌ Code yourself | ⚠️ HTTP calls only |
+| **Multi-account isolated sessions** (`list_auth_profiles` / `use_auth_profile`) | ✅ Hot-swap, zero re-login | ⚠️ Single browser profile | ⚠️ Manual context wiring | ❌ No browser profiles |
+| **Deterministic replay** (zero per-step LLM cost after authoring) | ✅ Agent builds once → pinned script | ❌ LLM drives every step | ⚠️ Per-step LLM / partial cache | ✅ Deterministic nodes |
+| **Real-time Live View + 1-click Human `Take Over`** (2FA / login) | ✅ Built-in `/live/...` | ❌ No | ⚠️ External VNC / cloud | ❌ No |
+| **Remote MCP over HTTPS (OAuth 2.1)** for ChatGPT / remote agents | ✅ Built-in `/mcp/browser` + stdio | ⚠️ Mostly local stdio | ❌ SDK / library | ⚠️ Partial |
+| **Cron scheduling, artifacts & 100% local self-hosting** | ✅ SQLite + 1-line install / Docker | ❌ No scheduler | ❌ Build your own | ✅ Self-hosted |
+
 ## Demo Showcase
 
 Three real end-to-end workflows recorded on a local Browsewright Runner instance — click play directly below (hosted via GitHub attachments, full 1080p MP4 downloads also available on the [`demo-media` release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media)).
@@ -65,7 +78,7 @@ Scan Show HN → GitHub → write directly into a Notion form using your saved b
 
 https://github.com/user-attachments/assets/d9ca9f8d-839e-4f2d-aebd-908651b1dc50
 
-[中文版视频 (Chinese)](https://github.com/user-attachments/assets/7aef8532-458c-49a5-bb4f-2459dcb8b741) · [Download 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4)
+Watch on [YouTube](https://youtu.be/f_ubzkWaAc4) · [中文版视频 (Chinese)](https://github.com/user-attachments/assets/7aef8532-458c-49a5-bb4f-2459dcb8b741) · [Download 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-en.mp4)
 
 ### Case 3 · ChatGPT Custom MCP + Multi-Account
 
@@ -73,7 +86,7 @@ Create a GitHub issue as Account A, switch live to Account B on the same `/live/
 
 https://github.com/user-attachments/assets/be215ef4-a3b1-4812-8260-646607bc6421
 
-[中文版视频 (Chinese)](https://github.com/user-attachments/assets/bcdecdaa-2b7c-47df-9d0a-bdcd7fe7b8cd) · [Download 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4)
+Watch on [YouTube](https://youtu.be/Uvk7RpQrhRw) · [中文版视频 (Chinese)](https://github.com/user-attachments/assets/bcdecdaa-2b7c-47df-9d0a-bdcd7fe7b8cd) · [Download 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-en.mp4)
 
 ### Browser MCP & Live View (ChatGPT / Remote Agents)
 

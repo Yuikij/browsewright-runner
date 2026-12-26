@@ -4,7 +4,7 @@
 
 # Browsewright Runner
 
-**在你自己的机器上运行 AI 驱动的浏览器自动化——本地 Web UI、一行命令安装、数据完全留在本地。**
+**把任意网页变成带 Schema 的 REST API、Cron 工作流或多账号 Browser MCP——自带实时画面与人工接管，数据完全留在本地。**
 
 [![Latest release](https://img.shields.io/github/v/release/Yuikij/browsewright-runner)](https://github.com/Yuikij/browsewright-runner/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -36,6 +36,19 @@ Browsewright Runner 是 Browsewright 的本地执行节点。它在你自己的�
 - **独立或联网** —— 可完全独立运行；也可以用设备令牌注册到 Browsewright Cloud。
 - **适合自托管** —— 可选的登录认证、多用户，以及敏感数据的静态加密。
 
+## 为什么选择 Browsewright？
+
+大多数浏览器 Agent 工具要么每次运行都让大模型一步步截图盲点（慢、脆、烧 Token），要么只支持单一浏览器会话。Browsewright Runner 把 **AI 探索** 与 **可复用的确定性执行** 结合在了一起：
+
+| 能力 | Browsewright Runner | Playwright / DevTools MCP | Browser Use / Stagehand | n8n / Zapier |
+| --- | --- | --- | --- | --- |
+| **把任意网页变成带 Schema 的 REST API**（含 `Idempotency-Key`） | ✅ 原生内置 | ❌ 不支持 | ❌ 需自行封装 | ⚠️ 仅调已有 HTTP 接口 |
+| **多账号隔离与无感热切换**（`list_auth_profiles` / `use_auth_profile`） | ✅ 零重登热切换 | ⚠️ 单一浏览器 Profile | ⚠️ 需手写上下文隔离 | ❌ 无浏览器登录态管理 |
+| **确定性回放**（沉淀后执行零 LLM 步进成本） | ✅ AI 探一次 → 固定脚本回放 | ❌ 每步都靠 LLM 驱动 | ⚠️ 持续调用 LLM / 部分缓存 | ✅ 确定性节点 |
+| **实时画面 + 一键人工 `Take Over` 接管**（过 2FA/登录） | ✅ 内置 `/live/...` 实时流 | ❌ 不支持 | ⚠️ 依赖外接 VNC / 云端 | ❌ 不支持 |
+| **HTTPS 远程 MCP（OAuth 2.1）**直连 ChatGPT / 远程 Agent | ✅ 内置 `/mcp/browser` + stdio | ⚠️ 以本地 stdio 为主 | ❌ 偏代码 SDK | ⚠️ 部分支持 |
+| **Cron 定时调度、运行产物与 100% 本地自托管** | ✅ SQLite + 一行安装 / Docker | ❌ 无调度器 | ❌ 需自行搭建 | ✅ 支持自托管 |
+
 ## 实机演示视频
 
 以下三个真实端到端案例均在本地 Browsewright Runner 上实机录制完成，可直接在线点击播放（同时保留 [`demo-media` Release](https://github.com/Yuikij/browsewright-runner/releases/tag/demo-media) 供下载 1080p 原片）。
@@ -54,7 +67,7 @@ https://github.com/user-attachments/assets/36aac693-97b3-47eb-a01d-38e94f993e8c
 
 https://github.com/user-attachments/assets/7aef8532-458c-49a5-bb4f-2459dcb8b741
 
-[English Video](https://github.com/user-attachments/assets/d9ca9f8d-839e-4f2d-aebd-908651b1dc50) · [下载 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4)
+[English Video](https://github.com/user-attachments/assets/d9ca9f8d-839e-4f2d-aebd-908651b1dc50) · [YouTube (EN)](https://youtu.be/f_ubzkWaAc4) · [下载 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case2-cross-web-notion-zh.mp4)
 
 ### 案例 3 · ChatGPT 自定义 MCP 多账号
 
@@ -62,7 +75,7 @@ https://github.com/user-attachments/assets/7aef8532-458c-49a5-bb4f-2459dcb8b741
 
 https://github.com/user-attachments/assets/bcdecdaa-2b7c-47df-9d0a-bdcd7fe7b8cd
 
-[English Video](https://github.com/user-attachments/assets/be215ef4-a3b1-4812-8260-646607bc6421) · [下载 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4)
+[English Video](https://github.com/user-attachments/assets/be215ef4-a3b1-4812-8260-646607bc6421) · [YouTube (EN)](https://youtu.be/Uvk7RpQrhRw) · [下载 1080p MP4](https://github.com/Yuikij/browsewright-runner/releases/download/demo-media/case3-chatgpt-multi-account-mcp-zh.mp4)
 
 ### Browser MCP 与实时画面（ChatGPT / 远程 Agent）
 
@@ -206,13 +219,13 @@ docker restart browsewright-runner
 
 ```shell
 # 固定安装某个版本：
-curl -fsSL .../install.sh | sudo bash -s -- --version 0.9.1
+curl -fsSL https://raw.githubusercontent.com/Yuikij/browsewright-runner/main/install.sh | sudo bash -s -- --version 0.9.1
 
 # 从源码检出构建安装：
 ./install.sh --from-source
 
 # 只安装文件，不注册服务：
-curl -fsSL .../install.sh | sudo bash -s -- --no-service
+curl -fsSL https://raw.githubusercontent.com/Yuikij/browsewright-runner/main/install.sh | sudo bash -s -- --no-service
 ```
 
 ```powershell
