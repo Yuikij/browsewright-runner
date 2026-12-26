@@ -11,6 +11,7 @@
 [![Latest release](https://img.shields.io/github/v/release/Yuikij/browsewright-runner)](https://github.com/Yuikij/browsewright-runner/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Docker](https://img.shields.io/docker/v/yuimax/browsewright-runner?label=docker&logo=docker)](https://hub.docker.com/r/yuimax/browsewright-runner)
+[![browsewright-runner MCP server](https://glama.ai/mcp/servers/Yuikij/browsewright-runner/badges/score.svg)](https://glama.ai/mcp/servers/Yuikij/browsewright-runner)
 ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-6366f1)
 
 English | [简体中文](README.zh-CN.md)
@@ -109,6 +110,13 @@ Expose `/mcp/browser` over HTTPS (e.g., via Cloudflare Tunnel) with built-in OAu
   <br />
   <sub>Settings → <strong>Browser MCP &amp; Live View (OAuth 2.1)</strong> with 41 tools, header redaction, managed Chromium, and a paired ChatGPT client.</sub>
 </div>
+
+#### Glama MCP Server Listing
+
+Browsewright Runner is listed on the [Glama MCP Server Directory](https://glama.ai/mcp/servers/Yuikij/browsewright-runner), where you can:
+
+- browse the server's tools and check its quality score
+- test MCP servers online using [MCP Inspector](https://glama.ai/mcp/inspector)
 
 ## Try the development build with an agent
 
